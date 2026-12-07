@@ -46,3 +46,21 @@ To compare both viewers against one live approval workflow, set
 `CENTURION_WORKFLOW` to the Centurion executable that provides `run watch`,
 set `FIREFOX_BIN` as above and run `npm run test:parity`. The test checks
 the wait reason, event sequence and recorded result in both clients.
+
+## Play a session recording
+
+Set `EXPLORER_RECORDINGS_DIR` to the host-owned directory of retained casts for
+the configured daemon and scope. The session producer or operator places each
+finalized Impulsor asciicast v3 file there as
+`<run_id>.<attempt_id>.<position>.cast`. These values come from the run and
+its capability call. Explorer opens files read-only.
+
+Open **Activity logs**, find the attempt and choose **Play terminal recording**.
+The player supports pause, seeking and replay. A recording requires full
+capture and a finished session call with a SHA-256 receipt. Missing files,
+digest mismatches and recordings without output are explained on the player
+page. The player receives terminal output and resize events only.
+
+To reproduce the retry in Firefox, generate the [Centurion playback fixture](https://github.com/locusipse/centurion/blob/main/docs/impulsor.md#terminal-playback-fixture).
+Use the same `CENTURION_PLAYBACK_FIXTURE` directory and the engine and Firefox
+paths from the browser suite, then run `npm run test:playback`.

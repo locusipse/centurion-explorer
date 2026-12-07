@@ -6,7 +6,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "test:browser": "npm run build && node --test test/acceptance/*.test.mjs",
-    "test:parity": "npm run build && node --test test/parity/watch.test.mjs"
+    "test:parity": "npm run build && node --test test/parity/watch.test.mjs",
+    "test:playback": "npm run build && node --test test/playback/*.test.mjs"
   },
   "repository": {
     "type": "git",
@@ -22,6 +23,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "asciinema-player": "3.19.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
