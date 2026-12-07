@@ -11,3 +11,5 @@ Explorer is a read-only web viewer. Consult the [project-standards](https://gith
 | Upstream read operations | [Engine protocol](https://github.com/locusipse/centurion-engine/blob/master/docs/protocol.md) |
 
 Before reporting done, run `npm test`, `git diff --check origin/main...HEAD` and check changed protocol claims against the engine contract.
+
+For changes to run browsing, also run the real-daemon Firefox acceptance test as described in the [README](README.md#browser-acceptance-test).
