@@ -1,3 +1,4 @@
+import { streamHistory } from "./stream.js";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { query, EngineError, type Detail, type RunPage } from "./engine.js";
@@ -15,7 +16,7 @@ createServer(async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   );
   if (
     req.headers.host !== host ||
@@ -32,6 +33,31 @@ createServer(async (req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   try {
     const url = new URL(req.url ?? "/", origin);
+    if (url.pathname === "/history.js") {
+      res
+        .writeHead(200, { "Content-Type": "text/javascript" })
+        .end(readFileSync(new URL("./history.js", import.meta.url)));
+      return;
+    }
+    const history = /^\/runs\/([^/]+)\/events$/.exec(url.pathname);
+    if (history) {
+      const raw =
+        req.headers["last-event-id"] ?? url.searchParams.get("after") ?? "0";
+      if (
+        typeof raw !== "string" ||
+        !/^\d+$/.test(raw) ||
+        !Number.isSafeInteger(Number(raw))
+      )
+        throw new EngineError("invalid", "Invalid event cursor");
+      await streamHistory(
+        res,
+        socket,
+        scope,
+        decodeURIComponent(history[1]),
+        Number(raw),
+      );
+      return;
+    }
     if (url.pathname === "/style.css") {
       res.writeHead(200, { "Content-Type": "text/css" }).end(css);
       return;

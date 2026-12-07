@@ -121,3 +121,21 @@ summary {
   cursor: pointer;
   font-weight: 600;
 }
+
+#events {
+  max-height: 32rem;
+  overflow: auto;
+  margin-block: 1rem;
+}
+#events summary {
+  overflow-wrap: anywhere;
+}
+nav[aria-label="Event pages"] {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

@@ -1,0 +1,176 @@
+// Native EventSource keeps the last delivered sequence across network reconnects.
+interface Entry {
+  sequence: number;
+  type: string;
+  created_at: string;
+  activity_id?: string;
+  command_key?: string;
+  causation_event_id?: string;
+  payload: unknown;
+}
+function element<T extends HTMLElement>(id: string) {
+  return document.getElementById(id) as T;
+}
+const rows = element("events"),
+  state = element("connection"),
+  filter = element<HTMLInputElement>("event-filter");
+const older = element<HTMLButtonElement>("older"),
+  newer = element<HTMLButtonElement>("newer"),
+  latest = element<HTMLButtonElement>("latest");
+const limit = 100;
+let start = 0,
+  last = 0,
+  newest = 0,
+  live = true,
+  source: EventSource;
+let entries: Entry[] = [];
+let refreshTimer: number | undefined;
+let revision = 0;
+function refreshOverview() {
+  revision++;
+  if (refreshTimer !== undefined) return;
+  refreshTimer = window.setTimeout(async () => {
+    const requested = revision;
+    try {
+      const response = await fetch(location.pathname);
+      if (!response.ok) return;
+      const fresh = new DOMParser()
+        .parseFromString(await response.text(), "text/html")
+        .getElementById("overview");
+      if (!fresh) return;
+      const previous = element("overview");
+      const opened = Array.from(previous.querySelectorAll("details")).map(
+        (d) => d.open,
+      );
+      fresh.querySelectorAll("details").forEach((d, i) => (d.open = opened[i]));
+      previous.replaceWith(fresh);
+    } catch {
+      /* The stream reports reconnect status. */
+    } finally {
+      refreshTimer = undefined;
+      if (requested !== revision) refreshOverview();
+    }
+  }, 350);
+}
+function matches(e: Entry) {
+  return [e.type, e.activity_id, e.command_key].some((v) =>
+    v?.toLowerCase().includes(filter.value.toLowerCase()),
+  );
+}
+function add(e: Entry) {
+  const row = document.createElement("details"),
+    summary = document.createElement("summary"),
+    link = document.createElement("a"),
+    payload = document.createElement("pre");
+  row.id = "event-" + e.sequence;
+  link.href = "#" + row.id;
+  link.textContent = "#" + e.sequence;
+  summary.append(
+    link,
+    "  " +
+      e.type +
+      "  " +
+      e.created_at +
+      "  " +
+      (e.activity_id || e.command_key || ""),
+  );
+  payload.textContent = JSON.stringify(
+    { causation_event_id: e.causation_event_id, payload: e.payload },
+    null,
+    2,
+  );
+  row.append(summary, payload);
+  row.hidden = !matches(e);
+  rows.append(row);
+  if (location.hash === "#" + row.id) {
+    row.open = true;
+    row.scrollIntoView();
+  }
+}
+function buttons() {
+  older.disabled = start === 0;
+  newer.disabled = live || last >= newest;
+  latest.disabled = live;
+  latest.textContent =
+    newest > last
+      ? "Latest events (" + (newest - last) + " newer)"
+      : "Latest events";
+}
+function openPage(after: number, tail: boolean) {
+  source?.close();
+  rows.replaceChildren();
+  entries = [];
+  start = last = after;
+  live = tail;
+  buttons();
+  source = new EventSource(location.pathname + "/events?after=" + after);
+  source.onopen = () => (state.textContent = "Following run");
+  source.onerror = () => (state.textContent = "Disconnected · reconnecting");
+  source.onmessage = ({ data }) => {
+    const e: Entry = JSON.parse(data);
+    if (e.sequence <= last) return;
+    newest = Math.max(newest, e.sequence);
+    refreshOverview();
+    const reading =
+      !!rows.querySelector("details[open]") ||
+      rows.contains(document.activeElement) ||
+      rows.scrollTop + rows.clientHeight < rows.scrollHeight - 4;
+    if (!live && entries.length >= limit) {
+      buttons();
+      return;
+    }
+    if (entries.length === limit) {
+      if (reading) {
+        live = false;
+        buttons();
+        return;
+      }
+      start = entries.shift()!.sequence;
+      rows.firstElementChild?.remove();
+    }
+    entries.push(e);
+    last = e.sequence;
+    add(e);
+    buttons();
+    if (live && !location.hash && !reading) rows.scrollTop = rows.scrollHeight;
+  };
+  source.addEventListener("complete", () => {
+    source.close();
+    state.textContent =
+      location.hash.startsWith("#event-") &&
+      !document.getElementById(location.hash.slice(1))
+        ? "Event unavailable on this page"
+        : "History complete";
+    refreshOverview();
+  });
+  source.addEventListener("unavailable", (event) => {
+    source.close();
+    state.textContent =
+      event.data === '"not_found"'
+        ? "Run unavailable"
+        : "History unavailable for this daemon";
+  });
+}
+older.onclick = () => openPage(Math.max(0, start - limit), false);
+newer.onclick = () => openPage(last, false);
+latest.onclick = () => {
+  history.replaceState(null, "", location.pathname + location.search);
+  openPage(Math.max(0, newest - limit), true);
+};
+filter.oninput = () =>
+  entries.forEach(
+    (e, i) => ((rows.children[i] as HTMLElement).hidden = !matches(e)),
+  );
+function navigate() {
+  const n = Number(/^#event-(\d+)$/.exec(location.hash)?.[1]);
+  openPage(
+    Number.isSafeInteger(n) && n > 0 ? Math.floor((n - 1) / limit) * limit : 0,
+    !n,
+  );
+}
+window.addEventListener("hashchange", navigate);
+window.addEventListener("pagehide", () => source.close());
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) navigate();
+});
+navigate();

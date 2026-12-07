@@ -16,6 +16,7 @@ export interface Run {
   status: string;
   parent_run_id: string | null;
   root_run_id: string;
+  last_event_sequence: number;
   created_at: string;
   updated_at: string;
   input: unknown;
@@ -39,14 +40,14 @@ function frame(value: unknown) {
   return Buffer.concat([header, body]);
 }
 
-// A unary call owns its socket. Closing it cancels outstanding reads.
-export async function query<T>(
+export async function* messages(
   path: string,
   scope: string,
-  op: "run.list" | "run.get",
+  op: "run.list" | "run.get" | "run.follow",
   args: object,
-): Promise<T> {
-  const socket = createConnection(path);
+  signal?: AbortSignal,
+) {
+  const socket = createConnection({ path, signal });
   const timeout = setTimeout(
     () => socket.destroy(new Error("Daemon timeout")),
     10000,
@@ -79,9 +80,10 @@ export async function query<T>(
         if (!ready && msg.type === "welcome" && msg.protocol === 1) {
           if (!msg.ops.includes(op)) throw new EngineError("unsupported", op);
           ready = true;
+          if (op === "run.follow") clearTimeout(timeout);
           socket.write(frame({ type: "request", id: 1, op, args }));
-        } else if (ready && msg.type === "response" && msg.id === 1) {
-          return msg.result as T;
+        } else if (ready && msg.id === 1) {
+          yield msg;
         } else throw new Error("Unexpected daemon response");
       }
     }
@@ -90,4 +92,17 @@ export async function query<T>(
     clearTimeout(timeout);
     socket.destroy();
   }
+}
+
+export async function query<T>(
+  path: string,
+  scope: string,
+  op: "run.list" | "run.get",
+  args: object,
+): Promise<T> {
+  for await (const msg of messages(path, scope, op, args)) {
+    if (msg.type === "response") return msg.result as T;
+    throw new Error("Expected a daemon response");
+  }
+  throw new Error("Daemon disconnected");
 }
