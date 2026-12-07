@@ -1,3 +1,4 @@
+import { activityLogs, type Effect } from "./logs.js";
 import { streamHistory } from "./stream.js";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
@@ -37,6 +38,28 @@ createServer(async (req, res) => {
       res
         .writeHead(200, { "Content-Type": "text/javascript" })
         .end(readFileSync(new URL("./history.js", import.meta.url)));
+      return;
+    }
+    const logs = /^\/runs\/([^/]+)\/logs$/.exec(url.pathname);
+    if (logs) {
+      const runId = decodeURIComponent(logs[1]);
+      const activity = url.searchParams.get("activity") ?? "";
+      try {
+        const result = await query<{ calls: Effect[] }>(
+          socket,
+          scope,
+          "run.effects",
+          {
+            run_id: runId,
+            ...(activity ? { activity_id: activity } : {}),
+          },
+        );
+        res.end(activityLogs(runId, activity, result.calls));
+      } catch (error) {
+        if (!(error instanceof EngineError && error.code === "unsupported"))
+          throw error;
+        res.end(activityLogs(runId, activity, null));
+      }
       return;
     }
     const history = /^\/runs\/([^/]+)\/events$/.exec(url.pathname);
