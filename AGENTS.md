@@ -1,0 +1,13 @@
+# Centurion Explorer
+
+Explorer is a read-only web viewer. Consult the [project-standards](https://github.com/locusipse/project-standards) for documentation and git conventions.
+
+## Context routing table
+
+| Question | Read first |
+|---|---|
+| Requirements and handoffs | [Product documents](https://github.com/locusipse/products/tree/main/centurion-explorer) and [inbox](https://github.com/locusipse/products/tree/main/centurion-explorer/inbox) |
+| Features, protocol use and acceptance scenarios | [Feature specification](docs/spec.md) |
+| Upstream read operations | [Engine protocol](https://github.com/locusipse/centurion-engine/blob/master/docs/protocol.md) |
+
+Before reporting done, run `git diff --check origin/main...HEAD` and check changed protocol claims against the engine contract.
