@@ -25,3 +25,13 @@ Open **Activity logs** from a run to inspect its recorded capability calls, grou
 Expand a history event that records an activity ID and choose **View activity logs** to inspect that activity’s calls. **Back to event** returns to the same expanded event.
 
 The run overview shows pending approval prompts and activity types awaiting a worker. As the run progresses, the overview refreshes alongside its history.
+
+## Browser acceptance test
+
+With Node.js 22.12 or later, Firefox and a built engine CLI installed, run the multi-page run browsing test. Set the paths for your machine.
+
+```sh
+CENTURION_WORKFLOW=/path/to/centurion-workflow FIREFOX_BIN=/path/to/firefox npm run test:browser
+```
+
+The test starts its own daemon and Explorer on loopback, runs workflows in a temporary database, and checks pagination, filtering, exact-ID lookup and run visibility in Firefox. Set `EXPLORER_SCREENSHOT_DIR` to keep a screenshot of the older runs page.

@@ -4,7 +4,8 @@
   "scripts": {
     "test": "npm run build && node --test test/*.test.mjs",
     "build": "tsc",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "test:browser": "npm run build && node --test test/acceptance/*.test.mjs"
   },
   "repository": {
     "type": "git",
@@ -27,6 +28,7 @@
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "puppeteer-core": "^26.0.0",
     "typescript": "^7.0.2"
   }
 }
