@@ -43,7 +43,7 @@ function frame(value: unknown) {
 export async function* messages(
   path: string,
   scope: string,
-  op: "run.list" | "run.get" | "run.follow",
+  op: "run.list" | "run.get" | "run.effects" | "run.follow",
   args: object,
   signal?: AbortSignal,
 ) {
@@ -97,7 +97,7 @@ export async function* messages(
 export async function query<T>(
   path: string,
   scope: string,
-  op: "run.list" | "run.get",
+  op: "run.list" | "run.get" | "run.effects",
   args: object,
 ): Promise<T> {
   for await (const msg of messages(path, scope, op, args)) {

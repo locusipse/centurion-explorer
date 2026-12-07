@@ -139,6 +139,9 @@ export function detail({ run, activities, interactions }: Detail) {
       <a href="/runs">← Runs</a>
       <h1>{run.definition_id}</h1>
       <p className="mono">{run.id}</p>
+      <p>
+        <a href={runUrl(run.id) + "/logs"}>Activity logs →</a>
+      </p>
       <section id="overview">
         <Status value={run.status} />
         <dl>

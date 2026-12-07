@@ -1,0 +1,156 @@
+import { layout } from "./pages.js";
+
+export interface Effect {
+  id: number;
+  activity_id: string;
+  attempt_id: string;
+  position: number;
+  capability: string;
+  capability_version: number;
+  implementation: string;
+  rule: string;
+  state: string;
+  capture: string;
+  started_at_ms: number;
+  finished_at_ms?: number;
+  reuses?: number;
+  input?: unknown;
+  input_digest: string;
+  output?: unknown;
+  failure?: unknown;
+}
+function grouped(calls: Effect[], key: "activity_id" | "attempt_id") {
+  const groups = new Map<string, Effect[]>();
+  for (const call of calls) {
+    const group = groups.get(call[key]);
+    if (group) group.push(call);
+    else groups.set(call[key], [call]);
+  }
+  return groups;
+}
+const reasons: Record<string, string> = {
+  metadata: "Metadata only by capture policy",
+  ceiling: "Payload omitted at the recording limit",
+  pruned: "Payload removed by retention policy",
+};
+function Call({ call }: { call: Effect }) {
+  const start = new Date(call.started_at_ms).toISOString();
+  return (
+    <details className="effect" id={"call-" + call.id}>
+      <summary>
+        <span className="mono">#{call.position}</span>{" "}
+        <strong>{call.capability}</strong>{" "}
+        <span className="status" data-state={call.state}>
+          {call.state}
+        </span>
+        <small>
+          {call.finished_at_ms === undefined
+            ? "In progress"
+            : call.finished_at_ms - call.started_at_ms + " ms"}
+        </small>
+      </summary>
+      <dl>
+        <dt>Started</dt>
+        <dd>{start}</dd>
+        {call.finished_at_ms !== undefined && (
+          <>
+            <dt>Finished</dt>
+            <dd>{new Date(call.finished_at_ms).toISOString()}</dd>
+          </>
+        )}
+        <dt>Capture</dt>
+        <dd>{reasons[call.capture] ?? call.capture}</dd>
+        <dt>Implementation</dt>
+        <dd>
+          {call.implementation} · version {call.capability_version}
+        </dd>
+        <dt>Rule</dt>
+        <dd>{call.rule}</dd>
+        <dt>Input digest</dt>
+        <dd>{call.input_digest}</dd>
+        {call.reuses !== undefined && (
+          <>
+            <dt>Reuses call</dt>
+            <dd>
+              <a href={"#call-" + call.reuses}>#{call.reuses}</a>
+            </dd>
+          </>
+        )}
+      </dl>
+      {(["input", "output", "failure"] as const)
+        .filter((key) => Object.hasOwn(call, key))
+        .map((key) => (
+          <section key={key}>
+            <h4>{key}</h4>
+            <pre>{JSON.stringify(call[key], null, 2)}</pre>
+          </section>
+        ))}
+    </details>
+  );
+}
+export function activityLogs(
+  runId: string,
+  activity: string,
+  calls: Effect[] | null,
+) {
+  const run = "/runs/" + encodeURIComponent(runId),
+    logs = run + "/logs";
+  return layout(
+    "Activity logs",
+    <>
+      <a href={run}>← Run overview</a>
+      <h1>Activity logs</h1>
+      <p className="mono">{runId}</p>
+      {calls === null ? (
+        <p>This daemon does not provide recorded capability calls.</p>
+      ) : (
+        <>
+          <div className="tools">
+            <form action={logs}>
+              <label>
+                Activity ID
+                <input name="activity" defaultValue={activity} />
+              </label>
+              <button>Filter</button>
+              {activity && <a href={logs}>Clear</a>}
+            </form>
+            <a
+              href={
+                logs + (activity ? "?" + new URLSearchParams({ activity }) : "")
+              }
+            >
+              Refresh logs
+            </a>
+          </div>
+          {!calls.length && (
+            <p>
+              {activity
+                ? "No recorded calls for this activity."
+                : "No recorded calls for this run."}
+            </p>
+          )}
+          {Array.from(grouped(calls, "activity_id"), ([id, items]) => (
+            <section key={id}>
+              <h2>
+                Activity <small>{id}</small>
+              </h2>
+              {Array.from(
+                grouped(items, "attempt_id"),
+                ([attempt, records], i) => (
+                  <section key={attempt} className="attempt">
+                    <h3>
+                      Attempt {i + 1} <small>{attempt}</small>
+                    </h3>
+                    {records.map((call) => (
+                      <Call key={call.id} call={call} />
+                    ))}
+                  </section>
+                ),
+              )}
+            </section>
+          ))}
+        </>
+      )}
+    </>,
+  );
+}
