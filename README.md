@@ -55,6 +55,13 @@ finalized Impulsor asciicast v3 file there as
 `<run_id>.<attempt_id>.<position>.cast`. These values come from the run and
 its capability call. Explorer opens files read-only.
 
+For Centurion’s Colours Claude print profile, use the run’s host evidence
+directory directly. Explorer also recognizes its three task files
+(`T-001.cast` through `T-003.cast`) when the attempt file is absent and the
+session receipt identifies the same profile, task, filename and digest.
+The current guarded headless profile retains metadata. Opening such a cast
+shows that it contains no terminal output.
+
 Open **Activity logs**, find the attempt and choose **Play terminal recording**.
 The player supports pause, seeking and replay. A recording requires full
 capture and a finished session call with a SHA-256 receipt. Missing files,
