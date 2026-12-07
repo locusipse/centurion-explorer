@@ -24,3 +24,40 @@ test("recorded payloads render as inert text and parent runs link directly", () 
   assert.match(html, /&lt;script&gt;/);
   assert.doesNotMatch(html, /<script>/);
 });
+
+test("overview explains pending work using only daemon-reported availability", () => {
+  const view = (activities, interactions = []) =>
+    detail({
+      run: { id: "r", root_run_id: "r", status: "waiting_activity" },
+      activities,
+      interactions,
+    });
+  const approval = view(
+    [],
+    [
+      {
+        id: "review",
+        type: "approval",
+        prompt: "Approve <release>?",
+        expires_at: null,
+      },
+    ],
+  );
+  assert.match(approval, /Awaiting approval/);
+  assert.match(approval, /Approve &lt;release&gt;/);
+  for (const [availability, expected] of [
+    [{ served: false }, "Waiting for a worker"],
+    [{ served: true, served_by: "in_process" }, "Served by the daemon"],
+    [{ served: true, served_by: "worker" }, "Served by a remote worker"],
+    [{}, "Pending activity"],
+  ]) {
+    const html = view([
+      { type: "report.generate", activities: 2, ...availability },
+    ]);
+    assert.ok(html.includes(expected));
+    assert.match(html, /2 pending/);
+    if (availability.served !== false)
+      assert.doesNotMatch(html, /Waiting for a worker/);
+  }
+  assert.doesNotMatch(view([]), /class="pending-work"/);
+});

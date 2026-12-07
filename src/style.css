@@ -156,3 +156,21 @@ button:disabled {
 .effect:target {
   outline: 2px solid #21574f;
 }
+
+.pending-work {
+  margin-block: 1rem;
+  padding: 0.9rem 1.1rem;
+  border-inline-start: 0.25rem solid #a9772f;
+  background: #f4eddd;
+  overflow-wrap: anywhere;
+}
+.pending-work h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.pending-work p {
+  margin: 0.2rem 0;
+}
+.pending-work > div + div {
+  margin-top: 0.8rem;
+}
