@@ -139,41 +139,66 @@ export function detail({ run, activities, interactions }: Detail) {
       <a href="/runs">← Runs</a>
       <h1>{run.definition_id}</h1>
       <p className="mono">{run.id}</p>
-      <Status value={run.status} />
-      <dl>
-        <dt>Created</dt>
-        <dd>{run.created_at}</dd>
-        <dt>Updated</dt>
-        <dd>{run.updated_at}</dd>
-        {run.parent_run_id && (
-          <>
-            <dt>Parent</dt>
-            <dd>
-              <a href={runUrl(run.parent_run_id)}>{run.parent_run_id}</a>
-            </dd>
-          </>
-        )}
-        {run.root_run_id !== run.id && (
-          <>
-            <dt>Root</dt>
-            <dd>
-              <a href={runUrl(run.root_run_id)}>{run.root_run_id}</a>
-            </dd>
-          </>
-        )}
-      </dl>
-      {Object.entries({
-        Input: run.input,
-        Result: run.result,
-        Error: run.error,
-        "Pending activities": activities,
-        "Pending interactions": interactions,
-      }).map(([key, value]) => (
-        <details key={key}>
-          <summary>{key}</summary>
-          <Json value={value} />
-        </details>
-      ))}
+      <section id="overview">
+        <Status value={run.status} />
+        <dl>
+          <dt>Created</dt>
+          <dd>{run.created_at}</dd>
+          <dt>Updated</dt>
+          <dd>{run.updated_at}</dd>
+          {run.parent_run_id && (
+            <>
+              <dt>Parent</dt>
+              <dd>
+                <a href={runUrl(run.parent_run_id)}>{run.parent_run_id}</a>
+              </dd>
+            </>
+          )}
+          {run.root_run_id !== run.id && (
+            <>
+              <dt>Root</dt>
+              <dd>
+                <a href={runUrl(run.root_run_id)}>{run.root_run_id}</a>
+              </dd>
+            </>
+          )}
+        </dl>
+        {Object.entries({
+          Input: run.input,
+          Result: run.result,
+          Error: run.error,
+          "Pending activities": activities,
+          "Pending interactions": interactions,
+        }).map(([key, value]) => (
+          <details key={key}>
+            <summary>{key}</summary>
+            <Json value={value} />
+          </details>
+        ))}
+      </section>
+      <section aria-labelledby="history-title">
+        <h2 id="history-title">Event history</h2>
+        <p id="connection" role="status">
+          Connecting…
+        </p>
+        <label>
+          Filter events{" "}
+          <input id="event-filter" placeholder="Type, activity or command" />
+        </label>
+        <div id="events" tabIndex={0} aria-label="Workflow events" />
+        <nav aria-label="Event pages">
+          <button id="older" disabled>
+            Older events
+          </button>
+          <button id="newer" disabled>
+            Newer events
+          </button>
+          <button id="latest" disabled>
+            Latest events
+          </button>
+        </nav>
+      </section>
+      <script type="module" src="/history.js" />
     </>,
   );
 }
