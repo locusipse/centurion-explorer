@@ -6,6 +6,8 @@ Product direction lives in the [Explorer product documents](https://github.com/l
 
 The [feature specification](docs/spec.md) covers run discovery, live history and per-attempt logs.
 
+[Watch a workflow run in Explorer (37-second video)](docs/media/workflow-to-explorer.mp4). Follow a Lua workflow from the terminal into the run viewer, see it wait for approval, then watch its history update after the author approves it from the CLI.
+
 ## Run locally
 
 Use Node.js 22.12 or later. To start an engine daemon for a new local database, run the following in a terminal with the engine CLI on your path.
