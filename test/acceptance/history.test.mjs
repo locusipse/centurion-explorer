@@ -53,7 +53,12 @@ test(
             ),
           });
         }
-        await page.click("#latest");
+        await page.waitForFunction(() => document.querySelector("#connection").textContent === "History complete");
+        const loading = await page.$eval("#latest", button => {
+          button.click();
+          return document.querySelector("#connection").textContent;
+        });
+        assert.equal(loading, "Loading history…");
         await page.waitForFunction(
           () =>
             document.querySelector("#connection").textContent ===
