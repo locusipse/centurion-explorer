@@ -10,4 +10,4 @@ Explorer is a read-only web viewer. Consult the [project-standards](https://gith
 | Features, protocol use and acceptance scenarios | [Feature specification](docs/spec.md) |
 | Upstream read operations | [Engine protocol](https://github.com/locusipse/centurion-engine/blob/master/docs/protocol.md) |
 
-Before reporting done, run `git diff --check origin/main...HEAD` and check changed protocol claims against the engine contract.
+Before reporting done, run `npm test`, `git diff --check origin/main...HEAD` and check changed protocol claims against the engine contract.

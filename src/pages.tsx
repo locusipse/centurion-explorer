@@ -1,0 +1,179 @@
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Detail, RunPage } from "./engine.js";
+
+export const statuses = [
+  "all",
+  "live",
+  "pending",
+  "runnable",
+  "running",
+  "waiting_activity",
+  "waiting_retry",
+  "waiting_user",
+  "waiting_children",
+  "waiting_timer",
+  "waiting_signal",
+  "paused",
+  "suspended",
+  "completed",
+  "failed",
+  "cancelled",
+  "nondeterministic",
+];
+const runUrl = (id: string) => "/runs/" + encodeURIComponent(id);
+const label = (value: string) => value.replaceAll("_", " ");
+function Status({ value }: { value: string }) {
+  return (
+    <span className="status" data-state={value}>
+      {label(value)}
+    </span>
+  );
+}
+function Json({ value }: { value: unknown }) {
+  return <pre>{JSON.stringify(value, null, 2)}</pre>;
+}
+
+export function layout(title: string, body: ReactNode) {
+  return (
+    "<!doctype html>" +
+    renderToStaticMarkup(
+      <html lang="en">
+        <head>
+          <meta charSet="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <title>{title + " · Centurion Explorer"}</title>
+          <link rel="stylesheet" href="/style.css" />
+        </head>
+        <body>
+          <header>
+            <a href="/runs">
+              Centurion <strong>Explorer</strong>
+            </a>
+          </header>
+          <main>{body}</main>
+        </body>
+      </html>,
+    )
+  );
+}
+export function listing(page: RunPage, status: string) {
+  return layout(
+    "Runs",
+    <>
+      <h1>Workflow runs</h1>
+      <div className="tools">
+        <form action="/runs">
+          <label>
+            Status{" "}
+            <select name="status" defaultValue={status}>
+              {statuses.map((s) => (
+                <option key={s} value={s}>
+                  {label(s)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button>Filter</button>
+        </form>
+        <form action="/runs">
+          <label>
+            Run ID <input required name="id" placeholder="Exact ID" />
+          </label>
+          <button>Open run</button>
+        </form>
+      </div>
+      {page.runs.length ? (
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                {[
+                  "Workflow / run ID",
+                  "Status",
+                  "Created (UTC)",
+                  "Updated (UTC)",
+                ].map((h) => (
+                  <th key={h}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {page.runs.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <a href={runUrl(r.id)}>
+                      {r.definition_id}
+                      <small>{r.id}</small>
+                    </a>
+                  </td>
+                  <td>
+                    <Status value={r.status} />
+                  </td>
+                  <td>{r.created_at}</td>
+                  <td>{r.updated_at}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p>No runs on this page.</p>
+      )}
+      {page.next && (
+        <p>
+          <a
+            href={"/runs?" + new URLSearchParams({ status, after: page.next })}
+          >
+            Older runs →
+          </a>
+        </p>
+      )}
+    </>,
+  );
+}
+export function detail({ run, activities, interactions }: Detail) {
+  return layout(
+    run.id,
+    <>
+      <a href="/runs">← Runs</a>
+      <h1>{run.definition_id}</h1>
+      <p className="mono">{run.id}</p>
+      <Status value={run.status} />
+      <dl>
+        <dt>Created</dt>
+        <dd>{run.created_at}</dd>
+        <dt>Updated</dt>
+        <dd>{run.updated_at}</dd>
+        {run.parent_run_id && (
+          <>
+            <dt>Parent</dt>
+            <dd>
+              <a href={runUrl(run.parent_run_id)}>{run.parent_run_id}</a>
+            </dd>
+          </>
+        )}
+        {run.root_run_id !== run.id && (
+          <>
+            <dt>Root</dt>
+            <dd>
+              <a href={runUrl(run.root_run_id)}>{run.root_run_id}</a>
+            </dd>
+          </>
+        )}
+      </dl>
+      {Object.entries({
+        Input: run.input,
+        Result: run.result,
+        Error: run.error,
+        "Pending activities": activities,
+        "Pending interactions": interactions,
+      }).map(([key, value]) => (
+        <details key={key}>
+          <summary>{key}</summary>
+          <Json value={value} />
+        </details>
+      ))}
+    </>,
+  );
+}
