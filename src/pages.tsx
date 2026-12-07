@@ -132,6 +132,47 @@ export function listing(page: RunPage, status: string) {
     </>,
   );
 }
+function PendingWork({
+  activities,
+  interactions,
+}: Pick<Detail, "activities" | "interactions">) {
+  if (!activities.length && !interactions.length) return null;
+  return (
+    <section className="pending-work" aria-label="Pending work">
+      {interactions.map((item) => (
+        <div key={item.id}>
+          <h2>
+            {item.type === "approval"
+              ? "Awaiting approval"
+              : item.type === "choice"
+                ? "Awaiting a choice"
+                : "Awaiting a response"}
+          </h2>
+          <p>{item.prompt}</p>
+          {item.expires_at && <small>Expires {item.expires_at}</small>}
+        </div>
+      ))}
+      {activities.map((group, i) => (
+        <div key={i}>
+          <h2>
+            {group.served === false
+              ? "Waiting for a worker"
+              : "Pending activity"}
+          </h2>
+          <p>
+            <code>{group.type}</code> · {group.activities} pending
+          </p>
+          {group.served === true && group.served_by === "in_process" && (
+            <small>Served by the daemon</small>
+          )}
+          {group.served === true && group.served_by === "worker" && (
+            <small>Served by a remote worker</small>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
 export function detail({ run, activities, interactions }: Detail) {
   return layout(
     run.id,
@@ -144,6 +185,7 @@ export function detail({ run, activities, interactions }: Detail) {
       </p>
       <section id="overview">
         <Status value={run.status} />
+        <PendingWork activities={activities} interactions={interactions} />
         <dl>
           <dt>Created</dt>
           <dd>{run.created_at}</dd>

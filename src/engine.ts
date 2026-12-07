@@ -29,8 +29,18 @@ export interface RunPage {
 }
 export interface Detail {
   run: Run;
-  activities: unknown[];
-  interactions: unknown[];
+  activities: {
+    type: string;
+    activities: number;
+    served?: boolean;
+    served_by?: string | null;
+  }[];
+  interactions: {
+    id: string;
+    type: string;
+    prompt: string;
+    expires_at: string | null;
+  }[];
 }
 
 function frame(value: unknown) {
