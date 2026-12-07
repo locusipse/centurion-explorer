@@ -5,7 +5,8 @@
     "test": "npm run build && node --test test/*.test.mjs",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test:browser": "npm run build && node --test test/acceptance/*.test.mjs"
+    "test:browser": "npm run build && node --test test/acceptance/*.test.mjs",
+    "test:parity": "npm run build && node --test test/parity/watch.test.mjs"
   },
   "repository": {
     "type": "git",
