@@ -28,10 +28,10 @@ The run overview shows pending approval prompts and activity types awaiting a wo
 
 ## Browser acceptance test
 
-With Node.js 22.12 or later, Firefox and a built engine CLI installed, run the multi-page run browsing test. Set the paths for your machine.
+With Node.js 22.12 or later, Firefox and a built engine CLI installed, run the browser acceptance suite. Set the paths for your machine.
 
 ```sh
 CENTURION_WORKFLOW=/path/to/centurion-workflow FIREFOX_BIN=/path/to/firefox npm run test:browser
 ```
 
-The test starts its own daemon and Explorer on loopback, runs workflows in a temporary database, and checks pagination, filtering, exact-ID lookup and run visibility in Firefox. Set `EXPLORER_SCREENSHOT_DIR` to keep a screenshot of the older runs page.
+Each test starts a daemon and Explorer on loopback with its own temporary database. One checks pagination, filtering, exact-ID lookup and run visibility. Another runs a three-level workflow and checks the failed child’s recorded error and links to its immediate parent and root. Set `EXPLORER_SCREENSHOT_DIR` to keep Firefox screenshots of the older runs page and the failed child.
