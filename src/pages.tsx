@@ -173,7 +173,7 @@ function PendingWork({
     </section>
   );
 }
-export function detail({ run, activities, interactions }: Detail) {
+export function detail({ run, activities, interactions }: Detail, liveTerminals = false) {
   return layout(
     run.id,
     <>
@@ -182,6 +182,7 @@ export function detail({ run, activities, interactions }: Detail) {
       <p className="mono">{run.id}</p>
       <p>
         <a href={runUrl(run.id) + "/logs"}>Activity logs →</a>
+        {liveTerminals && <a href={runUrl(run.id) + "/terminals"}>Live terminals →</a>}
       </p>
       <section id="overview">
         <Status value={run.status} />

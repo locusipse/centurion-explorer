@@ -23,6 +23,17 @@ also recognizes the fixed task filenames from the [Colours producer](https://git
 terminal dimensions and event count, and passes only output and resizes to
 the bundled asciinema player on the same origin.
 
+## Live terminals
+
+The operator can configure one private Centurion Unix socket alongside the
+engine connection. On each browser request Explorer checks run access with
+`run.get`, then reads the feed's authorized entries for that run. A screen
+request must match both its session ID and attempt. The browser cannot
+name the upstream socket or scope. Explorer polls rendered snapshots
+while the pane is open. It retains no copy and uses the playback route
+only for recordings identified by an authorized receipt.
+[Centurion feed contract](https://github.com/locusipse/centurion/blob/main/docs/adr/0074-shared-live-terminal-views.md)
+
 ## Verification
 
 The [browser suite](../test/acceptance/) starts an isolated daemon, database, Explorer process and Firefox instance. Its compatibility case replays real records through a test peer with optional operations disabled. The [feature specification](spec.md) gives the acceptance scenarios. [Decision references](adr/README.md) identify the owners of the upstream contracts.

@@ -1,14 +1,17 @@
-import { loadRecording, sessionCall } from "./recording.js";
+import { loadRecording, receiptDigest, sessionCall } from "./recording.js";
 import { activityLogs, recordingPage, type Effect } from "./logs.js";
 import { streamHistory } from "./stream.js";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { query, EngineError, type Detail, type RunPage } from "./engine.js";
 import { layout, listing, detail, statuses } from "./pages.js";
+import { listTerminals, readTerminal, terminalId } from "./terminal.js";
+import { terminalList, terminalPage } from "./terminal-view.js";
 
 const socket = process.env.EXPLORER_SOCKET;
 if (!socket) throw new Error("Set EXPLORER_SOCKET to the engine Unix socket");
 const scope = process.env.EXPLORER_SCOPE ?? "local";
+const terminalSocket = process.env.EXPLORER_TERMINAL_SOCKET;
 const port = Number(process.env.PORT ?? 4317);
 const host = "127.0.0.1:" + port;
 const origin = "http://" + host;
@@ -47,6 +50,13 @@ const playerAssets = new Map([
       bytes: readFileSync(new URL("./playback.js", import.meta.url)),
     },
   ],
+  [
+    "/live-terminal.js",
+    {
+      type: "text/javascript",
+      bytes: readFileSync(new URL("./live-terminal.js", import.meta.url)),
+    },
+  ],
 ]);
 createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -79,6 +89,68 @@ createServer(async (req, res) => {
     const asset = playerAssets.get(url.pathname);
     if (asset) {
       res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);
+      return;
+    }
+    const live = /^\/runs\/([^/]+)\/terminals(?:\/([^/]+)(\/screen)?)?$/.exec(
+      url.pathname,
+    );
+    if (live) {
+      const run = decodeURIComponent(live[1]);
+      const id = live[2] && decodeURIComponent(live[2]);
+      if (!terminalSocket || !terminalId(run) || (id && !terminalId(id))) {
+        throw new EngineError("not_found", "Terminal view unavailable");
+      }
+      const runDetail = await query<Detail>(socket, scope, "run.get", { run_id: run });
+      const finished = ["completed", "failed", "cancelled", "nondeterministic"].includes(runDetail.run.status);
+      const terminals = await listTerminals(terminalSocket, run).catch(() => null);
+      if (!id) {
+        res.end(terminalList(run, terminals));
+        return;
+      }
+      const selected = terminals?.find((terminal) => terminal.session_id === id);
+      if (!live[3]) {
+        if (!selected) throw new EngineError("not_found", "Terminal unavailable");
+        res.end(terminalPage(selected));
+        return;
+      }
+      const attempt = url.searchParams.get("attempt");
+      const cursor = url.searchParams.get("after") ?? "0";
+      if (!terminalId(attempt) || !/^\d+$/.test(cursor) ||
+          !Number.isSafeInteger(Number(cursor)) ||
+          (selected && selected.attempt_id !== attempt)) {
+        throw new EngineError("invalid", "Invalid terminal request");
+      }
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      if (selected) {
+        try {
+          const snapshot = await readTerminal(terminalSocket, id, Number(cursor));
+          if (snapshot.state !== "unavailable") {
+            res.end(JSON.stringify(snapshot));
+            return;
+          }
+        } catch {
+          res.writeHead(503).end();
+          return;
+        }
+      } else if (terminals === null) {
+        // A private runtime closes its feed at shutdown. Check durable evidence
+        // before deciding whether the viewer should keep trying to reconnect.
+        if (!finished) {
+          res.writeHead(503).end();
+          return;
+        }
+      }
+      const recorded = await query<{ calls: Effect[] }>(socket, scope, "run.effects", {
+        run_id: run,
+      }).catch(() => null);
+      const recording = recorded?.calls.find(
+        (call) => call.attempt_id === attempt && receiptDigest(call),
+      );
+      const replay = recording && `/runs/${encodeURIComponent(run)}/logs/recordings/${recording.id}`;
+      res.end(JSON.stringify({
+        state: "unavailable",
+        ...(replay ? { replay } : finished ? {} : { pending: true }),
+      }));
       return;
     }
     const recording = /^\/runs\/([^/]+)\/logs\/recordings\/([1-9]\d*)$/.exec(
@@ -139,7 +211,11 @@ createServer(async (req, res) => {
             ...(activity ? { activity_id: activity } : {}),
           },
         );
-        res.end(activityLogs(runId, activity, result.calls, event));
+        const active = terminalSocket && terminalId(runId)
+          ? await listTerminals(terminalSocket, runId).catch(() => [])
+          : [];
+        res.end(activityLogs(runId, activity, result.calls, event,
+          active.filter((terminal) => !activity || terminal.activity_id === activity)));
       } catch (error) {
         if (!(error instanceof EngineError && error.code === "unsupported"))
           throw error;
@@ -199,6 +275,7 @@ createServer(async (req, res) => {
         await query<Detail>(socket, scope, "run.get", {
           run_id: decodeURIComponent(match[1]),
         }),
+        Boolean(terminalSocket),
       ),
     );
   } catch (error) {

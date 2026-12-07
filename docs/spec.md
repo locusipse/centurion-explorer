@@ -16,6 +16,14 @@
 
 **Local terminal playback.** Each session call opens its own recording. Explorer repeats the scoped `run.effects` read on a direct link, checks the full-capture receipt and verifies the selected file against its digest. The local player exposes output and resizes. Metadata-only, pruned, unavailable and mismatched recordings have an explanatory state. The [local setup](../README.md#play-a-session-recording) describes how producers publish finalized casts.
 
+**Local live terminals (EX6).** Open an active terminal from its run or
+activity logs if a local feed is configured. Each read checks the owning
+run and binds the session to its attempt. The pane follows screen revisions
+and renders the text at its native dimensions without forwarding input.
+When a screen is withheld or access is lost, Explorer clears the displayed
+frame. When the terminal ends, it offers the recording if a receipt exists.
+[Local setup](../README.md#watch-a-live-terminal)
+
 **Acceptance scenarios.**
 
 1. Against the engine daemon, list more runs than a page holds, change status filter, and open an older run by ID. Compare the results with `run.list` for that principal.
@@ -24,6 +32,6 @@
 4. Inspect an activity with a retry and an omitted capture. Keep the attempts distinguishable and show the recorded reason for missing data when available. A daemon lacking the effects operation still serves history.
 5. Exercise empty, offline, unauthorized and unknown-run cases. An HTML-looking payload renders as text. An arbitrary socket or scope in a browser request cannot change what the service reads.
 
-Hosted authentication, live process output, and completed-run comparisons are subsequent slices. Hosted access must bind each request and stream to an authenticated principal, including reconnects. A deployment URL identifies the Explorer instance that can resolve a run link.
+Hosted authentication and completed-run comparisons are subsequent slices. Hosted access must bind each request and stream to an authenticated principal, including reconnects. A deployment URL identifies the Explorer instance that can resolve a run link.
 
 Requirement IDs refer to the [Explorer PRD](https://github.com/locusipse/products/blob/main/centurion-explorer/prd.md).
