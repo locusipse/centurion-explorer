@@ -55,11 +55,14 @@ export async function withExplorer(check, prepare) {
     const cli = async (...commands) =>
       JSON.parse((await execute(engine, [...args, ...commands])).stdout);
     if (prepare) await prepare({ dir, cli });
-    daemon = spawn(engine, [...args, "serve"], {
-      stdio: ["ignore", "ignore", "inherit"],
-    });
-    await once(daemon, "spawn");
-    await untilReady(() => access(socket), daemon);
+    const startDaemon = async () => {
+      daemon = spawn(engine, [...args, "serve"], {
+        stdio: ["ignore", "ignore", "inherit"],
+      });
+      await once(daemon, "spawn");
+      await untilReady(() => access(socket), daemon);
+    };
+    await startDaemon();
     const port = await localPort(),
       origin = "http://127.0.0.1:" + port;
     web = spawn(process.execPath, ["dist/server.js"], {
@@ -82,7 +85,15 @@ export async function withExplorer(check, prepare) {
     });
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
-    await check({ dir, cli, page, origin, socket });
+    await check({
+      dir,
+      cli,
+      page,
+      origin,
+      socket,
+      stopDaemon: () => stop(daemon),
+      startDaemon,
+    });
   } finally {
     try {
       await browser?.close();

@@ -115,8 +115,15 @@ function openPage(after: number, tail: boolean) {
   live = tail;
   buttons();
   source = new EventSource(location.pathname + "/events?after=" + after);
-  source.onopen = () => (state.textContent = "Following run");
+  source.addEventListener("snapshot", ({ data }) => {
+    newest = Math.max(newest, Number(data));
+    const target = Number(/^#event-(\d+)$/.exec(location.hash)?.[1]);
+    state.textContent =
+      target > newest ? "Event unavailable on this run" : "Following run";
+    buttons();
+  });
   source.onerror = () => (state.textContent = "Disconnected · reconnecting");
+  let held = false;
   source.onmessage = ({ data }) => {
     const e: Entry = JSON.parse(data);
     if (e.sequence <= last) return;
@@ -126,16 +133,15 @@ function openPage(after: number, tail: boolean) {
       !!rows.querySelector("details[open]") ||
       rows.contains(document.activeElement) ||
       rows.scrollTop + rows.clientHeight < rows.scrollHeight - 4;
-    if (!live && entries.length >= limit) {
+    if (live && reading) {
+      live = false;
+      held = true;
+    }
+    if (held || (!live && entries.length >= limit)) {
       buttons();
       return;
     }
     if (entries.length === limit) {
-      if (reading) {
-        live = false;
-        buttons();
-        return;
-      }
       start = entries.shift()!.sequence;
       rows.firstElementChild?.remove();
     }
@@ -162,8 +168,12 @@ function openPage(after: number, tail: boolean) {
         : "History unavailable for this daemon";
   });
 }
-older.onclick = () => openPage(Math.max(0, start - limit), false);
-newer.onclick = () => openPage(last, false);
+function browse(after: number) {
+  history.replaceState(null, "", location.pathname + location.search);
+  openPage(after, false);
+}
+older.onclick = () => browse(Math.max(0, start - limit));
+newer.onclick = () => browse(last);
 latest.onclick = () => {
   history.replaceState(null, "", location.pathname + location.search);
   openPage(Math.max(0, newest - limit), true);
