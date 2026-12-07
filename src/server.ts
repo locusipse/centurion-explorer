@@ -124,12 +124,17 @@ createServer(async (req, res) => {
         ? ([404, "Run or page unavailable."] as const)
         : code === "invalid"
           ? ([400, "Invalid run filter or cursor."] as const)
-          : ["unsupported", "unsupported_protocol"].includes(code)
-            ? ([502, "The daemon does not support this request."] as const)
-            : ([
-                503,
-                "Cannot read from the daemon. Check the connection and refresh.",
-              ] as const);
+          : code === "unsupported_protocol"
+            ? ([
+                502,
+                "Explorer and this daemon have no compatible protocol version.",
+              ] as const)
+            : code === "unsupported"
+              ? ([502, "The daemon does not support this request."] as const)
+              : ([
+                  503,
+                  "Cannot read from the daemon. Check the connection and refresh.",
+                ] as const);
     res.writeHead(status).end(layout("Explorer", message));
   }
 }).listen(port, "127.0.0.1", () =>

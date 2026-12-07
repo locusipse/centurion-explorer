@@ -19,7 +19,7 @@ test(
         const { id } = await cli("script", "run", script);
         const url = origin + "/runs/" + id;
         await page.goto(url);
-      await page.waitForSelector('#overview [data-state="waiting_user"]');
+        await page.waitForSelector('#overview [data-state="waiting_user"]');
         const { run, interactions } = await query(socket, "local", "run.get", {
           run_id: id,
         });
@@ -70,4 +70,58 @@ test(
         await shared.waitForSelector("#event-2[open]");
       },
     ),
+);
+
+test(
+  "long histories page backward, filter and open an event outside the first window",
+  { timeout: 90000 },
+  () =>
+    withExplorer(async ({ dir, cli, page, origin }) => {
+      const script = join(dir, "timers.lua");
+      await writeFile(
+        script,
+        'for i=1,60 do workflow.sleep("step-"..i, 1) end\nworkflow.complete("{}")',
+      );
+      const { id } = await cli(
+        "script",
+        "run",
+        script,
+        "--engine-version",
+        "lua-5.5-v8",
+        "--wait",
+        "--timeout",
+        "45",
+      );
+      const url = origin + "/runs/" + id;
+      await page.goto(url);
+      await page.waitForFunction(
+        () =>
+          document.querySelector("#connection").textContent ===
+          "History complete",
+      );
+      const windowIds = () =>
+        page.$$eval("#events details", (els) =>
+          els.map((e) => Number(e.id.slice(6))),
+        );
+      const latestIds = await windowIds();
+      assert.equal(latestIds.length, 100);
+      assert.ok(latestIds[0] > 1);
+      await page.click("#older");
+      await page.waitForSelector("#event-1");
+      await page.type("#event-filter", "timer");
+      assert.ok(
+        await page.$$eval(
+          "#events details:not([hidden])",
+          (els) => els.length > 0 && els.length < 100,
+        ),
+      );
+      await page.goto(url + "#event-105");
+      await page.waitForSelector("#event-105[open]");
+      await page.goto(url + "#event-999999");
+      await page.waitForFunction(() =>
+        document
+          .querySelector("#connection")
+          .textContent.includes("unavailable"),
+      );
+    }),
 );

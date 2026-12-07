@@ -20,6 +20,7 @@ export async function streamHistory(
   res.write("retry: 2000\n\n");
   try {
     const { run } = await query<Detail>(path, scope, "run.get", args);
+    res.write("event: snapshot\ndata: " + run.last_event_sequence + "\n\n");
     const final = [
       "completed",
       "cancelled",
