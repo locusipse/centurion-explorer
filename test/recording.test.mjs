@@ -74,3 +74,34 @@ test("playback requires the scoped attempt file, full capture and matching diges
   await symlink(join(dir, "outside.cast"), file);
   assert.ok((await loadRecording(dir, "run", session)).reason);
 });
+
+test("Colours task casts require a matching Claude print receipt", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "colours-recording-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const bytes = Buffer.from('{"version":3,"term":{"cols":80,"rows":24}}\n[1,"x","0"]\n');
+  const receipt = {
+    vendor: "claude", mode: "headless", profile: "claude-print", fixture: "colours-v1",
+    implementation: "docker-claude-print", task: "T-001", recording: "T-001.cast",
+    recording_sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+  const call = { ...session, implementation: receipt.implementation, output: receipt };
+  for (const task of ["T-001", "T-002", "T-003"]) {
+    await writeFile(join(dir, task + ".cast"), bytes);
+    assert.match((await loadRecording(dir, "run", {
+      ...call, output: { ...receipt, task, recording: task + ".cast" },
+    })).reason, /contains no terminal output/);
+  }
+  for (const change of [{ task: "T-002" }, { recording: "other.cast" }, { profile: "other" }]) {
+    assert.match((await loadRecording(dir, "run", {
+      ...call, output: { ...receipt, ...change },
+    })).reason, /file is unavailable/);
+  }
+  assert.match((await loadRecording(dir, "run", { ...call, implementation: "other" })).reason, /file is unavailable/);
+  await writeFile(join(dir, "T-001.cast"), "changed");
+  assert.match((await loadRecording(dir, "run", call)).reason, /does not match/);
+  await writeFile(join(dir, "run.first.0.cast"), bytes);
+  assert.match((await loadRecording(dir, "run", call)).reason, /contains no terminal output/);
+  await writeFile(join(dir, "T-001.cast"), bytes);
+  await writeFile(join(dir, "run.first.0.cast"), "changed");
+  assert.match((await loadRecording(dir, "run", call)).reason, /does not match/);
+});
