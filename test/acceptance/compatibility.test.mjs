@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {get} from "node:http";
+import { get } from "node:http";
 import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -136,7 +136,15 @@ test(
         { Host: "outside.example" },
         { Origin: "http://outside.example" },
       ])
-        assert.equal(await new Promise((resolve,reject)=>get(url,{headers},r=>{r.resume();resolve(r.statusCode);}).once("error",reject)),403);
+        assert.equal(
+          await new Promise((resolve, reject) =>
+            get(url, { headers }, (r) => {
+              r.resume();
+              resolve(r.statusCode);
+            }).once("error", reject),
+          ),
+          403,
+        );
       const run = await query(socket, "local", "run.get", { run_id: id });
       const replay = await (await fetch(url + "/events")).text();
       const events = [...replay.matchAll(/^id: \d+\ndata: (.+)$/gm)].map((m) =>
