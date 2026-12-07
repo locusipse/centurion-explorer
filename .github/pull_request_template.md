@@ -41,15 +41,15 @@ would help reviewers follow the change. Show before and after where useful,
 label steps in plain language, and explain the key difference in prose.
 -->
 
-## Screenshots
+## Screenshots or video
 
 <!--
-Upload all screenshots that help reviewers see the change or verify its
-behavior as GitHub attachments and embed them here. For CLI edits, use
-gh pr edit --attach. Caption each image with the view, state, or scenario
-it shows.
+For a visual change, attach a screenshot or a short video of the changed
+state in the running application. Use a video when motion or interaction
+matters. Caption each attachment so reviewers know what to look for.
 Include before and after views when they clarify the change.
-Remove this section when there is nothing relevant to show.
+With the GitHub CLI, use `gh pr create --attach` or `gh pr edit --attach`.
+For changes with no visual impact, remove this section.
 -->
 
 ## How have these changes been tested?
