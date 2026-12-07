@@ -1,6 +1,6 @@
 # Centurion Explorer feature specification
 
-**Proposed.** The planned viewer packages a TypeScript Node.js service and a React UI as one local process. Node serves the app on loopback and connects to one configured engine Unix socket with a server-configured scope. Browser requests select a run, never a socket, upstream address or principal. Validate the HTTP host and origin for local access. Expose only the read operations below. The daemon remains the source of record. See the [engine wire contract](https://github.com/locusipse/centurion-engine/blob/master/docs/protocol.md).
+**First local release (0.1.0).** Explorer packages a TypeScript Node.js service and a React UI as one local process. Node serves the app on loopback and connects to one configured engine Unix socket with a server-configured scope. Browser requests select a run, never a socket, upstream address or principal. Validate the HTTP host and origin for local access. Expose only the read operations below. The daemon remains the source of record. See the [engine wire contract](https://github.com/locusipse/centurion-engine/blob/master/docs/protocol.md).
 
 | Surface | Observable behavior |
 |---|---|
@@ -24,4 +24,4 @@
 
 Hosted authentication, upstream progress and transcripts, and completed-run comparisons are subsequent slices. Hosted access must bind each request and stream to an authenticated principal, including reconnects. A deployment URL identifies the Explorer instance that can resolve a run link.
 
-Requirement IDs refer to the [Explorer PRD](https://github.com/locusipse/products/tree/main/centurion-explorer/prd.md).
+Requirement IDs refer to the [Explorer PRD](https://github.com/locusipse/products/blob/main/centurion-explorer/prd.md).

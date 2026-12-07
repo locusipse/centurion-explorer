@@ -1,6 +1,6 @@
 # Centurion Explorer
 
-A read-only web viewer for workflow authors and operators investigating Centurion runs. The application serves a React UI from a TypeScript Node.js service. The first slice supports run browsing and detail inspection.
+A read-only web viewer for workflow authors and operators investigating Centurion runs. The application serves a React UI from a TypeScript Node.js service. The first local release includes run discovery, resumable event history, wait explanations and recorded capability logs.
 
 Product direction lives in the [Explorer product documents](https://github.com/locusipse/products/tree/main/centurion-explorer).
 
@@ -8,7 +8,13 @@ The [feature specification](docs/spec.md) covers run discovery, live history and
 
 ## Run locally
 
-Use Node.js 22 or later. Start an engine daemon against the database you want to inspect, then start Explorer from this directory.
+Use Node.js 22.12 or later. To start an engine daemon for a new local database, run the following in a terminal with the engine CLI on your path.
+
+```sh
+centurion-workflow --database "$PWD/workflows.db" serve
+```
+
+Use the absolute database path plus `.sock` in a second terminal. An existing daemon can also supply its socket path. From the Explorer checkout:
 
 ```sh
 npm ci
@@ -34,4 +40,4 @@ With Node.js 22.12 or later, Firefox and a built engine CLI installed, run the b
 CENTURION_WORKFLOW=/path/to/centurion-workflow FIREFOX_BIN=/path/to/firefox npm run test:browser
 ```
 
-Each test starts a daemon and Explorer on loopback with its own temporary database. One checks pagination, filtering, exact-ID lookup and run visibility. Another runs a three-level workflow and checks the failed child’s recorded error and links to its immediate parent and root. Set `EXPLORER_SCREENSHOT_DIR` to keep Firefox screenshots of the older runs page and the failed child.
+Each test starts a daemon and Explorer on loopback with its own temporary database. Coverage includes run discovery and visibility, failed-child lineage, restart and catch-up, multi-page event history, inert payload display, and daemons with missing operations or incompatible versions. Set `EXPLORER_SCREENSHOT_DIR` to keep the screenshots captured by the suite.

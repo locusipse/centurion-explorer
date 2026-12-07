@@ -1,0 +1,17 @@
+# Local Explorer architecture
+
+A Node.js process binds to IPv4 loopback and serves React-rendered pages. A browser module subscribes to Server-Sent Events on the same origin. On startup the operator selects the engine Unix socket and principal scope. The HTTP handler checks the request host and origin before dispatch and permits GET requests.
+
+## Run reads
+
+The [HTTP service](../src/server.ts) maps list, overview and logs routes to the engine's `run.list`, `run.get` and `run.effects` operations. Each read opens a socket, negotiates protocol 1, checks the advertised operations and uses length-prefixed JSON. The daemon checks run ownership. React renders captured JSON as text, including the upstream capture reason when available. The daemon owns the only durable copy of the records.
+
+## Following history
+
+The [stream handler](../src/stream.ts) reads a run snapshot and follows its history. Each SSE event carries the committed sequence as its ID. Following a live run continues through waits. After a terminal workflow event, the next connection checks the final snapshot and drains remaining events. A lagging or interrupted connection reconnects with the last delivered sequence. Closing an HTTP stream cancels its socket read.
+
+The [browser module](../src/history.ts) holds at most 100 event rows and fetches older windows by cursor. While someone inspects a row, incoming sequences update the newer-event count. Summary refreshes coalesce during bursts. Run and event links resolve through the same ownership check as direct navigation.
+
+## Verification
+
+The [browser suite](../test/acceptance/) starts an isolated daemon, database, Explorer process and Firefox instance. Its compatibility case replays real records through a test peer with optional operations disabled. The [feature specification](spec.md) gives the acceptance scenarios. [Decision references](adr/README.md) identify the owners of the upstream contracts.

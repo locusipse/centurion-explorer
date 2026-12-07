@@ -61,6 +61,8 @@ createServer(async (req, res) => {
       } catch (error) {
         if (!(error instanceof EngineError && error.code === "unsupported"))
           throw error;
+        // An older daemon rejects the operation before it can check the run.
+        await query<Detail>(socket, scope, "run.get", { run_id: runId });
         res.end(activityLogs(runId, activity, null, event));
       }
       return;
