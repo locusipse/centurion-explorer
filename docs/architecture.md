@@ -19,7 +19,7 @@ digest. Explorer derives a flat filename from the run, attempt and call
 position in its configured evidence directory. Recognized v1 receipts come
 from `session.run` or the Centurion Impulsor fixture. They carry
 `recording_sha256` or the fixture's `recording` and `sha256` pair. Explorer
-never resolves the receipt's path. It verifies at most 4 MiB per cast, bounds
+also recognizes the fixed task filenames from the [Colours producer](https://github.com/locusipse/centurion/blob/main/src/host/colours_live.cpp) if the attempt file is absent. It selects those names from a fixed list after matching the producer and task receipt. It verifies at most 4 MiB per cast, bounds
 terminal dimensions and event count, and passes only output and resizes to
 the bundled asciinema player on the same origin.
 

@@ -124,6 +124,32 @@ export function outputTrack(bytes: Buffer): Playback {
   }
 }
 
+// Names emitted by Centurion’s fixed Colours Claude print profile.
+function coloursCast(call: Effect) {
+  const receipt = call.output;
+  if (
+    call.capability !== "session.run" ||
+    call.implementation !== "docker-claude-print" ||
+    !receipt ||
+    typeof receipt !== "object"
+  )
+    return;
+  const fields = receipt as Record<string, unknown>;
+  if (
+    fields.implementation !== call.implementation ||
+    fields.profile !== "claude-print" ||
+    fields.vendor !== "claude" ||
+    fields.mode !== "headless" ||
+    fields.fixture !== "colours-v1" ||
+    typeof fields.recording_sha256 !== "string"
+  )
+    return;
+  for (const task of ["T-001", "T-002", "T-003"]) {
+    const filename = task + ".cast";
+    if (fields.task === task && fields.recording === filename) return filename;
+  }
+}
+
 export async function loadRecording(
   directory: string | undefined,
   run: string,
@@ -150,9 +176,14 @@ export async function loadRecording(
     run + "." + call.attempt_id + "." + call.position + ".cast",
   );
   try {
-    const file = await open(
-      path,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    const flags =
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+    const file = await open(path, flags).catch(
+      (error: NodeJS.ErrnoException) => {
+        const filename = error.code === "ENOENT" && coloursCast(call);
+        if (!filename) throw error;
+        return open(join(directory, filename), flags);
+      },
     );
     try {
       const stat = await file.stat();

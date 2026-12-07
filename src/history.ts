@@ -109,6 +109,7 @@ function buttons() {
 }
 function openPage(after: number, tail: boolean) {
   source?.close();
+  state.textContent = "Loading history…";
   rows.replaceChildren();
   entries = [];
   start = last = after;
