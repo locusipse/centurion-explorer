@@ -1,0 +1,85 @@
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { query, EngineError, type Detail, type RunPage } from "./engine.js";
+import { layout, listing, detail, statuses } from "./pages.js";
+
+const socket = process.env.EXPLORER_SOCKET;
+if (!socket) throw new Error("Set EXPLORER_SOCKET to the engine Unix socket");
+const scope = process.env.EXPLORER_SCOPE ?? "local";
+const port = Number(process.env.PORT ?? 4317);
+const host = "127.0.0.1:" + port;
+const origin = "http://" + host;
+const css = readFileSync(new URL("../src/style.css", import.meta.url));
+createServer(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  );
+  if (
+    req.headers.host !== host ||
+    (req.headers.origin && req.headers.origin !== origin) ||
+    req.headers["sec-fetch-site"] === "cross-site"
+  ) {
+    res.writeHead(403).end();
+    return;
+  }
+  if (req.method !== "GET") {
+    res.writeHead(405, { Allow: "GET" }).end();
+    return;
+  }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  try {
+    const url = new URL(req.url ?? "/", origin);
+    if (url.pathname === "/style.css") {
+      res.writeHead(200, { "Content-Type": "text/css" }).end(css);
+      return;
+    }
+    if (url.pathname === "/" || url.pathname === "/runs") {
+      const id = url.searchParams.get("id")?.trim();
+      if (id) {
+        res
+          .writeHead(303, { Location: "/runs/" + encodeURIComponent(id) })
+          .end();
+        return;
+      }
+      const status = url.searchParams.get("status") ?? "all";
+      if (!statuses.includes(status))
+        throw new EngineError("invalid", "Invalid status");
+      const after = url.searchParams.get("after");
+      const page = await query<RunPage>(socket, scope, "run.list", {
+        status,
+        limit: 50,
+        ...(after ? { after } : {}),
+      });
+      res.end(listing(page, status));
+      return;
+    }
+    const match = /^\/runs\/([^/]+)$/.exec(url.pathname);
+    if (!match) throw new EngineError("not_found", "Unknown page");
+    res.end(
+      detail(
+        await query<Detail>(socket, scope, "run.get", {
+          run_id: decodeURIComponent(match[1]),
+        }),
+      ),
+    );
+  } catch (error) {
+    const code = error instanceof EngineError ? error.code : "unavailable";
+    const [status, message] =
+      code === "not_found"
+        ? ([404, "Run or page unavailable."] as const)
+        : code === "invalid"
+          ? ([400, "Invalid run filter or cursor."] as const)
+          : ["unsupported", "unsupported_protocol"].includes(code)
+            ? ([502, "The daemon does not support this request."] as const)
+            : ([
+                503,
+                "Cannot read from the daemon. Check the connection and refresh.",
+              ] as const);
+    res.writeHead(status).end(layout("Explorer", message));
+  }
+}).listen(port, "127.0.0.1", () =>
+  console.log("Centurion Explorer at " + origin + "/runs"),
+);

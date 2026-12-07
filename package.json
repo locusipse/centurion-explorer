@@ -1,0 +1,32 @@
+{
+  "name": "centurion-explorer",
+  "version": "0.1.0",
+  "scripts": {
+    "test": "npm run build && node --test test/*.test.mjs",
+    "build": "tsc",
+    "start": "node dist/server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/locusipse/centurion-explorer.git"
+  },
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/locusipse/centurion-explorer/issues"
+  },
+  "homepage": "https://github.com/locusipse/centurion-explorer#readme",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}
