@@ -39,3 +39,12 @@ test("distinguishes missing daemon support from an empty filtered result", () =>
     /No recorded calls for this activity/,
   );
 });
+
+test("event context survives filtering, clearing, refresh and missing daemon support", () => {
+  const html = activityLogs("r", "a/b", [], 12);
+  assert.match(html, /href="\/runs\/r#event-12"/);
+  assert.match(html, /name="event" value="12"/);
+  assert.match(html, /href="\/runs\/r\/logs\?event=12">Clear/);
+  assert.match(html, /href="\/runs\/r\/logs\?event=12&amp;activity=a%2Fb"/);
+  assert.match(activityLogs("r", "", null, 12), /href="\/runs\/r#event-12"/);
+});

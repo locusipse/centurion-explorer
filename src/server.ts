@@ -44,6 +44,9 @@ createServer(async (req, res) => {
     if (logs) {
       const runId = decodeURIComponent(logs[1]);
       const activity = url.searchParams.get("activity") ?? "";
+      const sequence = Number(url.searchParams.get("event"));
+      const event =
+        Number.isSafeInteger(sequence) && sequence > 0 ? sequence : undefined;
       try {
         const result = await query<{ calls: Effect[] }>(
           socket,
@@ -54,11 +57,11 @@ createServer(async (req, res) => {
             ...(activity ? { activity_id: activity } : {}),
           },
         );
-        res.end(activityLogs(runId, activity, result.calls));
+        res.end(activityLogs(runId, activity, result.calls, event));
       } catch (error) {
         if (!(error instanceof EngineError && error.code === "unsupported"))
           throw error;
-        res.end(activityLogs(runId, activity, null));
+        res.end(activityLogs(runId, activity, null, event));
       }
       return;
     }

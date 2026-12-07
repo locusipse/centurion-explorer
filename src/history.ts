@@ -79,7 +79,18 @@ function add(e: Entry) {
     null,
     2,
   );
-  row.append(summary, payload);
+  row.append(summary);
+  if (e.activity_id) {
+    const logs = document.createElement("a");
+    const query = new URLSearchParams({
+      activity: e.activity_id,
+      event: String(e.sequence),
+    });
+    logs.href = location.pathname + "/logs?" + query;
+    logs.textContent = "View activity logs →";
+    row.append(logs);
+  }
+  row.append(payload);
   row.hidden = !matches(e);
   rows.append(row);
   if (location.hash === "#" + row.id) {

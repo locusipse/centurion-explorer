@@ -92,13 +92,22 @@ export function activityLogs(
   runId: string,
   activity: string,
   calls: Effect[] | null,
+  event?: number,
 ) {
   const run = "/runs/" + encodeURIComponent(runId),
     logs = run + "/logs";
+  const query = new URLSearchParams();
+  if (event) query.set("event", String(event));
+  const clearUrl = logs + (query.size ? "?" + query : "");
+  if (activity) query.set("activity", activity);
   return layout(
     "Activity logs",
     <>
-      <a href={run}>← Run overview</a>
+      {event ? (
+        <a href={run + "#event-" + event}>← Back to event #{event}</a>
+      ) : (
+        <a href={run}>← Run overview</a>
+      )}
       <h1>Activity logs</h1>
       <p className="mono">{runId}</p>
       {calls === null ? (
@@ -107,20 +116,15 @@ export function activityLogs(
         <>
           <div className="tools">
             <form action={logs}>
+              {event && <input type="hidden" name="event" value={event} />}
               <label>
                 Activity ID
                 <input name="activity" defaultValue={activity} />
               </label>
               <button>Filter</button>
-              {activity && <a href={logs}>Clear</a>}
+              {activity && <a href={clearUrl}>Clear</a>}
             </form>
-            <a
-              href={
-                logs + (activity ? "?" + new URLSearchParams({ activity }) : "")
-              }
-            >
-              Refresh logs
-            </a>
+            <a href={logs + (query.size ? "?" + query : "")}>Refresh logs</a>
           </div>
           {!calls.length && (
             <p>
