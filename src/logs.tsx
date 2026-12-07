@@ -1,3 +1,9 @@
+import {
+  receiptDigest,
+  sessionCall,
+  exitLabel,
+  captureReasons as reasons,
+} from "./recording.js";
 import { layout } from "./pages.js";
 
 export interface Effect {
@@ -28,11 +34,6 @@ function grouped(calls: Effect[], key: "activity_id" | "attempt_id") {
   }
   return groups;
 }
-const reasons: Record<string, string> = {
-  metadata: "Metadata only by capture policy",
-  ceiling: "Payload omitted at the recording limit",
-  pruned: "Payload removed by retention policy",
-};
 function Call({ call }: { call: Effect }) {
   const start = new Date(call.started_at_ms).toISOString();
   return (
@@ -88,6 +89,48 @@ function Call({ call }: { call: Effect }) {
     </details>
   );
 }
+export function recordingPage(
+  run: string,
+  call: Effect,
+  attempt: number,
+  playback: { cast: string } | { reason: string },
+) {
+  const back =
+    "/runs/" +
+    encodeURIComponent(run) +
+    "/logs?activity=" +
+    encodeURIComponent(call.activity_id) +
+    "#call-" +
+    call.id;
+  return layout(
+    "Terminal recording",
+    <>
+      <a href={back}>← Activity logs</a>
+      <h1>Terminal recording</h1>
+      <h2>
+        Attempt {attempt} · {call.capability}
+        {exitLabel(call) && " · " + exitLabel(call)}
+      </h2>
+      <p className="mono">
+        Activity {call.activity_id} · Call #{call.position}
+      </p>
+      {"reason" in playback ? (
+        <p>{playback.reason}</p>
+      ) : (
+        <>
+          <link rel="stylesheet" href="/player.css" />
+          <div id="terminal-player" aria-label="Recorded terminal" />
+          <div hidden id="terminal-output">
+            {playback.cast}
+          </div>
+          <script defer src="/player.js"></script>
+          <script type="module" src="/playback.js"></script>
+        </>
+      )}
+    </>,
+  );
+}
+
 export function activityLogs(
   runId: string,
   activity: string,
@@ -146,7 +189,23 @@ export function activityLogs(
                       Attempt {i + 1} <small>{attempt}</small>
                     </h3>
                     {records.map((call) => (
-                      <Call key={call.id} call={call} />
+                      <div key={call.id}>
+                        {sessionCall(call) && (
+                          <p>
+                            {receiptDigest(call) ? (
+                              <a href={logs + "/recordings/" + call.id}>
+                                Play terminal recording · call #{call.position}
+                                {exitLabel(call) && " · " + exitLabel(call)}
+                              </a>
+                            ) : (
+                              "Playback unavailable · " +
+                              (reasons[call.capture] ??
+                                "No retained recording receipt for this call")
+                            )}
+                          </p>
+                        )}
+                        <Call call={call} />
+                      </div>
                     ))}
                   </section>
                 ),

@@ -41,7 +41,11 @@ async function localPort() {
   return port;
 }
 
-export async function withExplorer(check, prepare) {
+export async function withExplorer(
+  check,
+  prepare,
+  { recordingsDirectory } = {},
+) {
   const engine = process.env.CENTURION_WORKFLOW ?? "centurion-workflow";
   const firefox = process.env.FIREFOX_BIN;
   assert.ok(firefox, "Set FIREFOX_BIN to a Firefox executable");
@@ -70,6 +74,7 @@ export async function withExplorer(check, prepare) {
         ...process.env,
         PORT: String(port),
         EXPLORER_SOCKET: socket,
+        EXPLORER_RECORDINGS_DIR: recordingsDirectory ?? "",
         EXPLORER_SCOPE: "local",
       },
       stdio: ["ignore", "ignore", "inherit"],

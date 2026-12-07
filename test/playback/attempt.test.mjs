@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { copyFile, mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { withExplorer } from "../acceptance/explorer.mjs";
+import { query } from "../../dist/engine.js";
+
+for (const policy of ["full", "metadata"]) {
+  test(
+    "recorded retry with " + policy + " capture",
+    { timeout: 60000 },
+    async () => {
+      assert.ok(
+        process.env.CENTURION_PLAYBACK_FIXTURE,
+        "Set CENTURION_PLAYBACK_FIXTURE to the generated fixture directory",
+      );
+      const source = join(process.env.CENTURION_PLAYBACK_FIXTURE, policy);
+      await withExplorer(
+        async ({ page, origin, socket }) => {
+          const {
+            runs: [run],
+          } = await query(socket, "local", "run.list", { status: "all" });
+          assert.equal(run.status, "completed");
+          const { calls } = await query(socket, "local", "run.effects", {
+            run_id: run.id,
+          });
+          assert.equal(calls.length, 2);
+          assert.notEqual(calls[0].attempt_id, calls[1].attempt_id);
+          const logs = origin + "/runs/" + run.id + "/logs";
+          await page.goto(logs);
+          if (policy === "metadata") {
+            assert.equal(
+              await page.$$eval(
+                ".attempt",
+                (rows) =>
+                  rows.filter((row) =>
+                    row.innerText.includes("Metadata only by capture policy"),
+                  ).length,
+              ),
+              2,
+            );
+            assert.equal(await page.$("a[href*='/recordings/']"), null);
+            const direct = await (
+              await fetch(logs + "/recordings/" + calls[0].id)
+            ).text();
+            assert.ok(!direct.includes('id="terminal-output"'));
+            return;
+          }
+          for (const [i, expected] of [
+            "Missing report",
+            "Report ready",
+          ].entries()) {
+            await page.click('a[href$="/recordings/' + calls[i].id + '"]');
+            await page.waitForSelector(".ap-overlay-start");
+            await page.click(".ap-overlay-start");
+            await page.waitForFunction(
+              (text) =>
+                document
+                  .querySelector("#terminal-player")
+                  .textContent.includes(text),
+              {},
+              expected,
+            );
+            const screen = await page.$eval(
+              "#terminal-player",
+              (el) => el.textContent,
+            );
+            assert.ok(!screen.includes(i ? "Missing report" : "Report ready"));
+            if (process.env.EXPLORER_SCREENSHOT_DIR) {
+              await mkdir(process.env.EXPLORER_SCREENSHOT_DIR, {
+                recursive: true,
+              });
+              await page.screenshot({
+                path: join(
+                  process.env.EXPLORER_SCREENSHOT_DIR,
+                  "attempt-" + (i + 1) + ".png",
+                ),
+              });
+            }
+            await page.click('a[href*="#call-"]');
+            await page.waitForSelector("#call-" + calls[i].id);
+            assert.equal(new URL(page.url()).hash, "#call-" + calls[i].id);
+          }
+        },
+        ({ dir }) =>
+          copyFile(join(source, "centurion.db"), join(dir, "runs.db")),
+        { recordingsDirectory: source },
+      );
+    },
+  );
+}

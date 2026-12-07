@@ -12,6 +12,17 @@ The [stream handler](../src/stream.ts) reads a run snapshot and follows its hist
 
 The [browser module](../src/history.ts) holds at most 100 event rows and fetches older windows by cursor. While someone inspects a row, incoming sequences update the newer-event count. Summary refreshes coalesce during bursts. Run and event links resolve through the same ownership check as direct navigation.
 
+## Session playback
+
+For local session playback the authorized capability receipt identifies the
+digest. Explorer derives a flat filename from the run, attempt and call
+position in its configured evidence directory. Recognized v1 receipts come
+from `session.run` or the Centurion Impulsor fixture. They carry
+`recording_sha256` or the fixture's `recording` and `sha256` pair. Explorer
+never resolves the receipt's path. It verifies at most 4 MiB per cast, bounds
+terminal dimensions and event count, and passes only output and resizes to
+the bundled asciinema player on the same origin.
+
 ## Verification
 
 The [browser suite](../test/acceptance/) starts an isolated daemon, database, Explorer process and Firefox instance. Its compatibility case replays real records through a test peer with optional operations disabled. The [feature specification](spec.md) gives the acceptance scenarios. [Decision references](adr/README.md) identify the owners of the upstream contracts.

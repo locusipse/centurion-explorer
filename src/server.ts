@@ -1,4 +1,5 @@
-import { activityLogs, type Effect } from "./logs.js";
+import { loadRecording, sessionCall } from "./recording.js";
+import { activityLogs, recordingPage, type Effect } from "./logs.js";
 import { streamHistory } from "./stream.js";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
@@ -12,6 +13,41 @@ const port = Number(process.env.PORT ?? 4317);
 const host = "127.0.0.1:" + port;
 const origin = "http://" + host;
 const css = readFileSync(new URL("../src/style.css", import.meta.url));
+const playerAssets = new Map([
+  [
+    "/player.js",
+    {
+      type: "text/javascript",
+      bytes: readFileSync(
+        new URL(
+          import.meta.resolve(
+            "asciinema-player/dist/bundle/asciinema-player.min.js",
+          ),
+        ),
+      ),
+    },
+  ],
+  [
+    "/player.css",
+    {
+      type: "text/css",
+      bytes: readFileSync(
+        new URL(
+          import.meta.resolve(
+            "asciinema-player/dist/bundle/asciinema-player.css",
+          ),
+        ),
+      ),
+    },
+  ],
+  [
+    "/playback.js",
+    {
+      type: "text/javascript",
+      bytes: readFileSync(new URL("./playback.js", import.meta.url)),
+    },
+  ],
+]);
 createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -38,6 +74,52 @@ createServer(async (req, res) => {
       res
         .writeHead(200, { "Content-Type": "text/javascript" })
         .end(readFileSync(new URL("./history.js", import.meta.url)));
+      return;
+    }
+    const asset = playerAssets.get(url.pathname);
+    if (asset) {
+      res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);
+      return;
+    }
+    const recording = /^\/runs\/([^/]+)\/logs\/recordings\/([1-9]\d*)$/.exec(
+      url.pathname,
+    );
+    if (recording) {
+      const run = decodeURIComponent(recording[1]);
+      const { calls } = await query<{ calls: Effect[] }>(
+        socket,
+        scope,
+        "run.effects",
+        { run_id: run },
+      );
+      const call = calls.find(
+        (item) => String(item.id) === recording[2] && sessionCall(item),
+      );
+      if (!call) throw new EngineError("not_found", "Missing recording");
+      const playback = await loadRecording(
+        process.env.EXPLORER_RECORDINGS_DIR,
+        run,
+        call,
+      );
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+      );
+      const attempts = [
+        ...new Set(
+          calls
+            .filter((item) => item.activity_id === call.activity_id)
+            .map((item) => item.attempt_id),
+        ),
+      ];
+      res.end(
+        recordingPage(
+          run,
+          call,
+          attempts.indexOf(call.attempt_id) + 1,
+          playback,
+        ),
+      );
       return;
     }
     const logs = /^\/runs\/([^/]+)\/logs$/.exec(url.pathname);
