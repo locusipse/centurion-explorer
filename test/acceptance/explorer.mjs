@@ -44,7 +44,7 @@ async function localPort() {
 export async function withExplorer(
   check,
   prepare,
-  { recordingsDirectory } = {},
+  { recordingsDirectory, terminalSocket } = {},
 ) {
   const engine = process.env.CENTURION_WORKFLOW ?? "centurion-workflow";
   const firefox = process.env.FIREFOX_BIN;
@@ -75,6 +75,7 @@ export async function withExplorer(
         PORT: String(port),
         EXPLORER_SOCKET: socket,
         EXPLORER_RECORDINGS_DIR: recordingsDirectory ?? "",
+        EXPLORER_TERMINAL_SOCKET: terminalSocket ?? "",
         EXPLORER_SCOPE: "local",
       },
       stdio: ["ignore", "ignore", "inherit"],

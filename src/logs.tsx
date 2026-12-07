@@ -5,6 +5,7 @@ import {
   captureReasons as reasons,
 } from "./recording.js";
 import { layout } from "./pages.js";
+import type { Terminal } from "./terminal.js";
 
 export interface Effect {
   id: number;
@@ -136,6 +137,7 @@ export function activityLogs(
   activity: string,
   calls: Effect[] | null,
   event?: number,
+  live: Terminal[] = [],
 ) {
   const run = "/runs/" + encodeURIComponent(runId),
     logs = run + "/logs";
@@ -153,6 +155,20 @@ export function activityLogs(
       )}
       <h1>Activity logs</h1>
       <p className="mono">{runId}</p>
+      {live.length > 0 && (
+        <section>
+          <h2>Live terminals</h2>
+          <ul>
+            {live.map((terminal) => (
+              <li key={terminal.session_id}>
+                <a href={run + "/terminals/" + terminal.session_id}>
+                  Watch attempt {terminal.attempt_id}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {calls === null ? (
         <p>This daemon does not provide recorded capability calls.</p>
       ) : (

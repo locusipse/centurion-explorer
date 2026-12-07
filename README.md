@@ -73,3 +73,15 @@ page. The player receives terminal output and resize events only.
 To reproduce the retry in Firefox, generate the [Centurion playback fixture](https://github.com/locusipse/centurion/blob/main/docs/impulsor.md#terminal-playback-fixture).
 Use the same `CENTURION_PLAYBACK_FIXTURE` directory and the engine and Firefox
 paths from the browser suite, then run `npm run test:playback`.
+
+## Watch a live terminal
+
+Set `EXPLORER_TERMINAL_SOCKET` to the absolute path of the private Centurion
+terminal feed. Use the engine daemon and scope that own the runs in that
+feed. Open **Live terminals** on a run page, pick an activity attempt, and
+watch the current screen. Leaving the pane leaves the session running.
+
+Explorer shows withheld or unavailable screens as status. If the session
+ends and a recording receipt is available, the pane links to the existing
+recording page. The browser cannot choose a socket, type into the terminal,
+or answer a prompt.

@@ -174,3 +174,8 @@ button:disabled {
 .pending-work > div + div {
   margin-top: 0.8rem;
 }
+#terminal-screen {
+  max-block-size: 70vh;
+  overflow: auto;
+  white-space: pre;
+}
