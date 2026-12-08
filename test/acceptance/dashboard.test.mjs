@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { withExplorer } from "./explorer.mjs";
@@ -21,7 +21,7 @@ test(
   { timeout: 90000 },
   () =>
     withExplorer(
-      async ({ page, cli, origin }) => {
+      async ({ page, cli, origin, dir, stopDaemon, startDaemon }) => {
         for (const channel of ["nightly", "beta", "stable", "hold"]) {
           await cli(
             "run",
@@ -31,6 +31,9 @@ test(
             JSON.stringify({ channel }),
           );
         }
+        await stopDaemon();
+        await cli("bundle", "install", join(dir, "release-review-2"));
+        await startDaemon();
         await page.goto(origin);
         assert.equal(
           await page.$eval(
@@ -57,7 +60,13 @@ test(
         await page.select("select[name=status]", "completed");
         await click("form:has(select) button");
         assert.equal(await page.$$eval("tbody tr", (r) => r.length), 3);
+        await click("tbody tr:first-child a");
+        assert.equal(await page.$eval("h1", el => el.textContent), "release-review @1");
+        await snap("run-bundle-link");
+        await click('a[href="/bundles/release-review/1"]');
+        assert.equal(await page.$eval("code.language-lua", el => el.textContent), entry);
         await click('.sidebar a[href="/bundles"]');
+        assert.ok(await page.$('a[href="/bundles/release-review/2"]'));
         assert.equal(await page.$('a[href*="internal-only"]'), null);
         await click('a[href="/bundles/release-review/1"]');
         assert.equal(
@@ -127,7 +136,16 @@ test(
           await writeFile(join(root, "workflow.lua"), entry);
           await writeFile(join(root, "checks", "release.lua"), moduleSource);
           await cli("bundle", "install", root);
-          await rm(root, { recursive: true });
+          if (name === "release-review") {
+            const next = join(dir, "release-review-2");
+            await rename(root, next);
+            const manifest = JSON.parse(await readFile(join(next, "bundle.json"), "utf8"));
+            manifest.version = 2;
+            await writeFile(join(next, "bundle.json"), JSON.stringify(manifest));
+            await writeFile(join(next, "workflow.lua"), 'workflow.complete("{}")');
+          } else {
+            await rm(root, { recursive: true });
+          }
         }
       },
     ),

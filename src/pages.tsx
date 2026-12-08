@@ -184,14 +184,15 @@ function PendingWork({
     </section>
   );
 }
-export function detail({ run, activities, interactions }: Detail, liveTerminals = false) {
+export function detail({ run, activities, interactions }: Detail, liveTerminals = false, bundle?: { label: string; href: string }) {
   return layout(
     run.id,
     <>
       <a href="/runs">← Runs</a>
-      <h1>{run.definition_id}</h1>
+      <h1>{bundle?.label ?? run.definition_id}</h1>
       <p className="mono">{run.id}</p>
-      <p>
+      <p className="run-links">
+        {bundle && <a href={bundle.href}>View bundle source →</a>}
         <a href={runUrl(run.id) + "/flow"}>Workflow graph →</a>{" "}
         <a href={runUrl(run.id) + "/logs"}>Activity logs →</a>
         {liveTerminals && <a href={runUrl(run.id) + "/terminals"}>Live terminals →</a>}
@@ -205,6 +206,7 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
         <Status value={run.status} />
         <PendingWork activities={activities} interactions={interactions} />
         <dl>
+          {bundle && <><dt>Definition ID</dt><dd>{run.definition_id}</dd></>}
           <dt>Created</dt>
           <dd>{run.created_at}</dd>
           <dt>Updated</dt>

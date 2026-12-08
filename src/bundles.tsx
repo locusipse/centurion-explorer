@@ -39,7 +39,7 @@ export async function definitionNames(socket: string, scope: string) {
     ),
   );
 }
-const url = (b: Bundle) =>
+export const bundleUrl = (b: Pick<Bundle, "name" | "version">) =>
   "/bundles/" + encodeURIComponent(b.name) + "/" + b.version;
 export function bundleList(bundles: Bundle[] | null) {
   return layout(
@@ -53,7 +53,7 @@ export function bundleList(bundles: Bundle[] | null) {
       {bundles?.length ? (
         <div className="bundle-list">
           {bundles.map((b) => (
-            <a key={url(b)} href={url(b)}>
+            <a key={bundleUrl(b)} href={bundleUrl(b)}>
               <Box className="bundle-symbol" size={23} />
               <span>
                 <strong>{b.name}</strong>
@@ -149,7 +149,7 @@ export async function bundlePage(
           <h2>Contents</h2>
           {files.map((f) => {
             const href =
-              url(b) +
+              bundleUrl(b) +
               "?" +
               new URLSearchParams({
                 file: f.id,

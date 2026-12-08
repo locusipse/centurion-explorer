@@ -60,6 +60,7 @@ test(
       await click("form:has(input[name=id]) button");
       assert.equal(page.url(), origin + "/runs/" + failureId);
       await page.waitForSelector('#overview [data-state="failed"]');
+      assert.equal(await page.$('main a[href^="/bundles/"]'), null);
       assert.match(
         await page.$eval("#overview", (el) => el.textContent),
         /review_failed/,
