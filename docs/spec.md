@@ -62,7 +62,9 @@ The worker returns `document_receipt_v1` with `inputs` and `outputs` arrays as p
 A locally configured Workbench runner adds an Evals workspace. A user
 selects registered evidence, edits typed eval settings, and saves a
 configuration revision. A run evaluates that revision offline or replays
-a retained Centurion workflow definition. Run history preserves revision,
+a retained Centurion workflow definition. The registered document-handoff
+scenario launches and grades a fresh deterministic Centurion workflow.
+Run history preserves revision,
 grader version, and verdicts with source evidence. A comparison lists
 both configurations and each side's verdict for the same check. The
 workflow result links to historical inspection when the connected daemon

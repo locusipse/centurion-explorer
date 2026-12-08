@@ -7,7 +7,7 @@ import { layout } from "./pages.js";
 type Definition = {
   revision: string;
   id: string;
-  kind: "colours" | "workflow";
+  kind: "colours" | "workflow" | "document-handoff";
   source: string;
   minimum_overlap_ms?: number;
   expected_status?: string;
@@ -28,6 +28,7 @@ type Run = {
   report: {
     status: string;
     grader_version: number;
+    profile?: string;
     centurion_run_id?: string;
     definition_id?: string;
     stages: Record<string, { status: string; checks: Record<string, Check> }>;
@@ -105,6 +106,7 @@ function Compare({ runs, left, right }: { runs: Run[]; left: string | null; righ
         <thead><tr><th scope="col">Evidence</th><th scope="col">Baseline</th><th scope="col">Candidate</th></tr></thead>
         <tbody>
           <tr><th scope="row">Eval revision</th><td className="mono">{baseline.definition.revision.slice(0, 12)}</td><td className="mono">{candidate.definition.revision.slice(0, 12)}</td></tr>
+          <tr><th scope="row">Execution profile</th><td>{baseline.report.profile ?? "—"}</td><td>{candidate.report.profile ?? "—"}</td></tr>
           <tr><th scope="row">Grader version</th><td>{baseline.report.grader_version}</td><td>{candidate.report.grader_version}</td></tr>
           <tr><th scope="row">Settings</th><td><pre>{JSON.stringify(baseline.definition, null, 2)}</pre></td><td><pre>{JSON.stringify(candidate.definition, null, 2)}</pre></td></tr>
           {checks.map(check => <tr key={check}>
@@ -135,6 +137,7 @@ function page(state: Dashboard, url: URL) {
           <label>Eval kind <select name="kind" defaultValue={selected?.kind ?? "colours"}>
             <option value="colours">Colours scenario</option>
             <option value="workflow">Centurion workflow replay</option>
+            <option value="document-handoff">New document-handoff workflow</option>
           </select></label>
           <fieldset>
             <legend>Colours settings</legend>
@@ -177,7 +180,12 @@ function page(state: Dashboard, url: URL) {
       {state.runs.map(run => <details key={run.id} id={"eval-run-" + run.id} open={run.id === focused}>
         <summary>{title(run)}</summary>
         <p>Revision <code>{run.definition.revision}</code></p>
-        {run.report.centurion_run_id && <p><a href={"/runs/" + encodeURIComponent(run.report.centurion_run_id)}>Centurion run</a></p>}
+        {run.report.profile && <p>Execution profile <code>{run.report.profile}</code></p>}
+        {run.report.centurion_run_id && <p>
+          {run.definition.kind === "document-handoff"
+            ? <>Centurion run <code>{run.report.centurion_run_id}</code></>
+            : <a href={"/runs/" + encodeURIComponent(run.report.centurion_run_id)}>Centurion run</a>}
+        </p>}
         {run.report.definition_id && <p>Workflow definition <code>{run.report.definition_id}</code></p>}
         <table><thead><tr><th scope="col">Check</th><th scope="col">Verdict</th><th scope="col">Evidence</th></tr></thead>
           <tbody>{[...flatten(run)].map(([label, check]) =>
@@ -231,7 +239,8 @@ export async function serveEvals(
       const definition = {
         id: input.get("id"), source: input.get("source"), kind,
         ...(kind === "colours" ? { minimum_overlap_ms: Number(input.get("minimum")) } :
-          { expected_status: input.get("expected_status"), ...(raw ? { expected_result: JSON.parse(raw) } : {}) }),
+          kind === "workflow" ? { expected_status: input.get("expected_status"),
+            ...(raw ? { expected_result: JSON.parse(raw) } : {}) } : {}),
       };
       const saved = await invoke<Definition>(runner, { op, definition });
       location = "/evals?edit=" + encodeURIComponent(saved.revision);

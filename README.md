@@ -150,7 +150,8 @@ server's path. Use Python 3.12 or newer. Keep the usual Centurion socket
 configuration to open run history from eval results.
 
 Open **Evals** to select registered evidence, edit settings, save a
-revision, and run the grade or workflow replay. Use **Compare eval runs**
+revision, and run the grade, workflow replay, or a new document-handoff
+workflow. Use **Compare eval runs**
 to select a baseline and candidate. Results retain their configuration
 revision and per-check evidence. This controls the local Workbench runner.
 It is available in local Explorer with the explicit configuration above.

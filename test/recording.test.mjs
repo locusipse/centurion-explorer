@@ -128,6 +128,15 @@ test("Colours task casts require a matching Claude print receipt", async (t) => 
     output: { ...interactive.output, fixture: "colours-workbench-v1" },
   };
   assert.match((await loadRecording(dir, "run", workbench)).reason, /contains no terminal output/);
+  const headless = {
+    ...workbench,
+    implementation: "docker-codex-exec",
+    output: { ...workbench.output, implementation: "docker-codex-exec", profile: "codex-exec", mode: "headless" },
+  };
+  assert.match((await loadRecording(dir, "run", headless)).reason, /contains no terminal output/);
+  assert.match((await loadRecording(dir, "run", {
+    ...headless, output: { ...headless.output, fixture: "colours-v1" },
+  })).reason, /file is unavailable/);
   assert.match((await loadRecording(dir, "run", {
     ...call,
     output: { ...receipt, fixture: "colours-workbench-v1" },
