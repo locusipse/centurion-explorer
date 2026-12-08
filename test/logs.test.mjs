@@ -48,3 +48,18 @@ test("event context survives filtering, clearing, refresh and missing daemon sup
   assert.match(html, /href="\/runs\/r\/logs\?event=12&amp;activity=a%2Fb"/);
   assert.match(activityLogs("r", "", null, 12), /href="\/runs\/r#event-12"/);
 });
+
+test("aggregates real measurements and preserves missing, zero and memoized costs", () => {
+  const call = {
+    id: 1, activity_id: "A", attempt_id: "attempt", position: 1,
+    capability: "session.run", capability_version: 1, implementation: "docker-claude-print",
+    state: "finished", capture: "full", started_at_ms: 1,
+    output: {model_usage: {input_tokens: 17, output_tokens: 0, cost_usd: 0}},
+  };
+  const html = activityLogs("run", "", [
+    call, {...call, id:2, reuses:1}, {...call, id:3, output:{}},
+  ]);
+  assert.match(html, /17 · reported for 1 of 2 calls/);
+  assert.match(html, /Cost \(USD\)<\/dt><dd>0 · reported for 1 of 2 calls/);
+  assert.match(html, /Cache read tokens<\/dt><dd>Unreported/);
+});
