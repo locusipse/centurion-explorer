@@ -141,12 +141,14 @@ function coloursCast(call: Effect) {
   )
     return;
   const fields = receipt as Record<string, unknown>;
+  const knownFixture = fields.fixture === "colours-v1" ||
+    (fields.fixture === "colours-workbench-v1" && call.implementation === "docker-codex-interactive");
   if (
     fields.implementation !== call.implementation ||
     fields.profile !== profile[2] ||
     fields.vendor !== profile[0] ||
     fields.mode !== profile[1] ||
-    fields.fixture !== "colours-v1" ||
+    !knownFixture ||
     typeof fields.recording_sha256 !== "string"
   )
     return;

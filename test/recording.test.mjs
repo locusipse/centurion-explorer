@@ -123,6 +123,15 @@ test("Colours task casts require a matching Claude print receipt", async (t) => 
   };
   assert.match((await loadRecording(dir, "run", interactive)).reason, /contains no terminal output/);
   assert.match((await loadRecording(dir, "run", { ...call, output: green })).reason, /file is unavailable/);
+  const workbench = {
+    ...interactive,
+    output: { ...interactive.output, fixture: "colours-workbench-v1" },
+  };
+  assert.match((await loadRecording(dir, "run", workbench)).reason, /contains no terminal output/);
+  assert.match((await loadRecording(dir, "run", {
+    ...call,
+    output: { ...receipt, fixture: "colours-workbench-v1" },
+  })).reason, /file is unavailable/);
   for (const change of [
     { task: "T-002" },
     { recording: "other.cast" },
