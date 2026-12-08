@@ -141,8 +141,9 @@ function coloursCast(call: Effect) {
   )
     return;
   const fields = receipt as Record<string, unknown>;
-  const knownFixture = fields.fixture === "colours-v1" ||
-    (fields.fixture === "colours-workbench-v1" && call.implementation === "docker-codex-interactive");
+  const workbench = fields.fixture === "colours-workbench-v1" &&
+    (call.implementation === "docker-codex-interactive" || call.implementation === "docker-codex-exec");
+  const knownFixture = fields.fixture === "colours-v1" || workbench;
   if (
     fields.implementation !== call.implementation ||
     fields.profile !== profile[2] ||
@@ -152,7 +153,7 @@ function coloursCast(call: Effect) {
     typeof fields.recording_sha256 !== "string"
   )
     return;
-  const tasks = call.implementation === "docker-codex-interactive"
+  const tasks = workbench || call.implementation === "docker-codex-interactive"
     ? ["T-001", "T-002", "T-003", "T-004"]
     : ["T-001", "T-002", "T-003"];
   for (const task of tasks) {

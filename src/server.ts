@@ -1,5 +1,6 @@
 import { bundleComparison } from "./bundle-diff.js";
 import { dashboard } from "./dashboard.js";
+import { configuredEvalRunner, serveEvals } from "./evals.js";
 import { bundleList, bundlePage, bundleRunHistory, bundleUrl, catalog, definitionNames } from "./bundles.js";
 import { availableOutputs, outputPage, readOutput } from "./output.js";
 import { artifacts, retainedBytes } from "./artifact.js";
@@ -43,6 +44,7 @@ async function settledTerminal(
 }
 
 const policyPath = process.env.EXPLORER_HOSTED_CONFIG;
+const evalRunner = configuredEvalRunner();
 const local: Source = {
   socket: process.env.EXPLORER_SOCKET ?? "",
   scope: process.env.EXPLORER_SCOPE ?? "local",
@@ -116,12 +118,17 @@ createServer(async (req, res) => {
     res.writeHead(403).end();
     return;
   }
-  if (req.method !== "GET") {
-    res.writeHead(405, { Allow: "GET" }).end();
-    return;
-  }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   try {
+    const url = new URL(req.url ?? "/", origin);
+    if (evalRunner && url.pathname === "/evals") {
+      await serveEvals(req, res, url, origin, evalRunner);
+      return;
+    }
+    if (req.method !== "GET") {
+      res.writeHead(405, { Allow: "GET" }).end();
+      return;
+    }
     let source = local;
     if (policyPath) {
       const policy = loadPolicy(policyPath);
@@ -138,7 +145,6 @@ createServer(async (req, res) => {
       res.once("close", () => clearTimeout(lease));
     }
     const { socket, scope, terminalSocket } = source;
-    const url = new URL(req.url ?? "/", origin);
     if (url.pathname === "/history.js") {
       res
         .writeHead(200, { "Content-Type": "text/javascript" })
