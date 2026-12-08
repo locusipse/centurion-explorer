@@ -1,7 +1,7 @@
 import { Box, FileCode2, FileJson, ArrowRight } from "lucide-react";
 import { Code } from "./code.js";
-import { layout } from "./pages.js";
-import { query, EngineError } from "./engine.js";
+import { layout, listing } from "./pages.js";
+import { query, EngineError, type RunPage } from "./engine.js";
 
 interface Bundle {
   name: string;
@@ -41,6 +41,30 @@ export async function definitionNames(socket: string, scope: string) {
 }
 export const bundleUrl = (b: Pick<Bundle, "name" | "version">) =>
   "/bundles/" + encodeURIComponent(b.name) + "/" + b.version;
+export async function bundleRunHistory(
+  socket: string, scope: string, name: string, version: number, status: string, after: string | null,
+) {
+  const bundles = await catalog(socket, scope);
+  const bundle = bundles?.find(b => b.name === name && b.version === version);
+  if (!bundle?.definition_id) throw new EngineError("not_found", "Bundle unavailable");
+
+  const runs: RunPage["runs"] = [];
+  let cursor = after;
+  // Sparse matches can span many daemon pages. Return the continuation after five reads.
+  for (let batch = 0; batch < 5; batch++) {
+    const page: RunPage = await query(socket, scope, "run.list", {
+      status, limit: 50 - runs.length, ...(cursor ? { after: cursor } : {}),
+    });
+    runs.push(...page.runs.filter(run => run.definition_id === bundle.definition_id));
+    cursor = page.next;
+    if (!cursor || runs.length === 50) break;
+  }
+
+  const label = name + " @" + version;
+  return listing({ runs, next: cursor }, status, new Map([[bundle.definition_id, label]]),
+    { label, href: bundleUrl(bundle) });
+}
+
 export function bundleList(bundles: Bundle[] | null) {
   return layout(
     "Workflow bundles",
@@ -143,6 +167,7 @@ export async function bundlePage(
       <h1>{b.name}</h1>
       <p>
         Version {b.version} · {b.published ? "Published" : "Installed"}
+        {b.definition_id && <> · <a href={bundleUrl(b) + "/runs"}>View runs</a></>}
       </p>
       <div className="bundle-browser">
         <nav aria-label="Bundle contents">

@@ -101,6 +101,25 @@ test(
           ).status,
           404,
         );
+        await click('a[href="/bundles/release-review/1/runs"]');
+        assert.equal(await page.$$eval("tbody tr", rows => rows.length), 4);
+        await snap("bundle-runs");
+        // Put a full page of newer runs from another version ahead of the older matches.
+        for (let i = 0; i < 51; i++) {
+          await cli("run", "start", "release-review@2", "--wait", "--input", '{"channel":"nightly"}');
+        }
+        await page.select("select[name=status]", "completed");
+        await click("form:has(select) button");
+        assert.equal(await page.$$eval("tbody tr", rows => rows.length), 3);
+        await page.goto(origin + "/bundles/release-review/2/runs?status=completed");
+        assert.equal(await page.$$eval("tbody tr", rows => rows.length), 50);
+        const first = await page.$$eval("tbody small", cells => cells.map(c => c.textContent));
+        await click('a[href*="after="]');
+        assert.ok(page.url().includes("/release-review/2/runs?status=completed"));
+        assert.equal(await page.$$eval("tbody tr", rows => rows.length), 1);
+        assert.ok(!first.includes(await page.$eval("tbody small", c => c.textContent)));
+        assert.equal((await fetch(origin + "/bundles/internal-only/1/runs")).status, 404);
+        await page.goto(origin + "/bundles/release-review/1?file=contract");
         await page.setViewport({ width: 390, height: 844 });
         assert.equal(
           await page.evaluate(
