@@ -65,13 +65,15 @@ export function layout(title: string, body: ReactNode, section: "overview" | "ru
     )
   );
 }
-export function listing(page: RunPage, status: string, names?: Map<string,string>) {
+export function listing(page: RunPage, status: string, names?: Map<string,string>, bundle?: { label: string; href: string }) {
+  const path = bundle ? bundle.href + "/runs" : "/runs";
   return layout(
-    "Runs",
+    bundle ? bundle.label + " runs" : "Runs",
     <>
-      <h1>Workflow runs</h1>
+      {bundle && <a href={bundle.href}>← Bundle source</a>}
+      <h1>{bundle ? bundle.label + " runs" : "Workflow runs"}</h1>
       <div className="tools">
-        <form action="/runs">
+        <form action={path}>
           <label>
             Status{" "}
             <select name="status" defaultValue={status}>
@@ -84,18 +86,18 @@ export function listing(page: RunPage, status: string, names?: Map<string,string
           </label>
           <button>Filter</button>
         </form>
-        <form action="/runs">
+        {!bundle && <form action="/runs">
           <label>
             Run ID <input required name="id" placeholder="Exact ID" />
           </label>
           <button>Open run</button>
-        </form>
+        </form>}
       </div>
       <RunTable runs={page.runs} names={names} />
       {page.next && (
         <p>
           <a
-            href={"/runs?" + new URLSearchParams({ status, after: page.next })}
+            href={path + "?" + new URLSearchParams({ status, after: page.next })}
           >
             Older runs →
           </a>

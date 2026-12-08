@@ -1,5 +1,5 @@
 import { dashboard } from "./dashboard.js";
-import { bundleList, bundlePage, bundleUrl, catalog, definitionNames } from "./bundles.js";
+import { bundleList, bundlePage, bundleRunHistory, bundleUrl, catalog, definitionNames } from "./bundles.js";
 import { availableOutputs, outputPage, readOutput } from "./output.js";
 import { artifacts, retainedBytes } from "./artifact.js";
 import { captureReasons, loadRecording, receiptDigest, sessionCall } from "./recording.js";
@@ -386,9 +386,10 @@ createServer(async (req, res) => {
       res.end(dashboard(page,names));
       return;
     }
-    if (url.pathname === "/" || url.pathname === "/runs") {
+    const bundleRuns = /^\/bundles\/([^/]+)\/([1-9]\d*)\/runs$/.exec(url.pathname);
+    if (url.pathname === "/" || url.pathname === "/runs" || bundleRuns) {
       const id = url.searchParams.get("id")?.trim();
-      if (id) {
+      if (id && !bundleRuns) {
         res
           .writeHead(303, { Location: "/runs/" + encodeURIComponent(id) })
           .end();
@@ -398,6 +399,12 @@ createServer(async (req, res) => {
       if (!statuses.includes(status))
         throw new EngineError("invalid", "Invalid status");
       const after = url.searchParams.get("after");
+      if (bundleRuns) {
+        res.end(await bundleRunHistory(
+          socket, scope, decodeURIComponent(bundleRuns[1]), Number(bundleRuns[2]), status, after,
+        ));
+        return;
+      }
       const page = await query<RunPage>(socket, scope, "run.list", {
         status,
         limit: 50,
