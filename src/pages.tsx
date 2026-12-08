@@ -182,6 +182,7 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
       <h1>{run.definition_id}</h1>
       <p className="mono">{run.id}</p>
       <p>
+        <a href={runUrl(run.id) + "/flow"}>Workflow graph →</a>{" "}
         <a href={runUrl(run.id) + "/logs"}>Activity logs →</a>
         {liveTerminals && <a href={runUrl(run.id) + "/terminals"}>Live terminals →</a>}
       </p>
@@ -253,4 +254,14 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
       <script type="module" src="/history.js" />
     </>,
   );
+}
+
+export function flowPage({run}: Detail) {
+  return layout("Workflow graph", <>
+    <a href={runUrl(run.id)}>← Run overview</a>
+    <h1>Workflow graph</h1><p className="mono">{run.id}</p>
+    <link rel="stylesheet" href="/flow-ui.css" />
+    <div id="workflow-flow" data-input={JSON.stringify(run.input)} />
+    <script type="module" src="/flow-ui.js" />
+  </>);
 }

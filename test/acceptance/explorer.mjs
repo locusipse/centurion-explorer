@@ -44,7 +44,7 @@ async function localPort() {
 export async function withExplorer(
   check,
   prepare,
-  { recordingsDirectory, terminalSocket } = {},
+  { recordingsDirectory, terminalSocket, reducedMotion } = {},
 ) {
   const engine = process.env.CENTURION_WORKFLOW ?? "centurion-workflow";
   const firefox = process.env.FIREFOX_BIN;
@@ -88,6 +88,7 @@ export async function withExplorer(
       browser: "firefox",
       executablePath: firefox,
       headless: true,
+      extraPrefsFirefox: reducedMotion === undefined ? {} : {"ui.prefersReducedMotion": Number(reducedMotion)},
     });
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });

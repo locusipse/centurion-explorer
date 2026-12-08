@@ -26,6 +26,17 @@ for (const policy of ["full", "metadata"]) {
           });
           assert.equal(calls.length, 2);
           assert.notEqual(calls[0].attempt_id, calls[1].attempt_id);
+          await page.goto(origin + "/runs/" + run.id + "/flow");
+          await page.waitForFunction(() => [...document.querySelectorAll(".stage-button")].some(b => b.textContent.includes("capture")));
+          await page.$$eval(".stage-button", buttons => buttons.find(b => b.textContent.includes("capture")).click());
+          await page.waitForFunction(() => document.querySelectorAll(".stage-inspector details").length === 2);
+          const graphCalls = await page.$$eval(".stage-inspector details", els => els.map(el => el.textContent));
+          for (const [i, text] of graphCalls.entries()) {
+            assert.ok(text.includes(calls[i].attempt_id));
+            assert.ok(text.includes(policy + " capture"));
+            if (policy === "full") assert.ok(text.includes(JSON.stringify(calls[i].input, null, 2)));
+            else assert.ok(!text.includes("input"));
+          }
           for (const call of calls) {
             const pane = origin + "/runs/" + run.id + "/terminals/closed-session?attempt=" + call.attempt_id;
             assert.equal((await page.goto(pane)).status(), 200);
