@@ -1,3 +1,5 @@
+import { originStage, receipt } from "./documents.js";
+import { StageDocument } from "./stage-documents.js";
 import { Code } from "./code.js";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -82,10 +84,14 @@ function Calls({ activity, sequence }: { activity: string; sequence: number }) {
   );
 }
 
-function Inspector({ stage, close }: { stage: Stage; close: () => void }) {
+function Inspector({ stage, stages, select, close }: {
+  stage: Stage; stages: Stage[]; select: (id: string) => void; close: () => void;
+}) {
+  const runInput = JSON.parse(mount.dataset.input ?? "null");
+  const retained = receipt(stage);
   const input =
     stage.input === undefined && stage.first.type === "workflow.started"
-      ? JSON.parse(mount.dataset.input ?? "null")
+      ? runInput
       : stage.input;
   const [prompt, setPrompt] = useState<string>();
   const interaction = stage.first.payload?.interaction_id;
@@ -111,14 +117,22 @@ function Inspector({ stage, close }: { stage: Stage; close: () => void }) {
         {stage.kind} · {stage.status}
       </small>
       <h2>{stage.name}</h2>
-      <h3>Input</h3>
+      {retained && <section aria-label="Retained documents">
+        <small>Attempt {retained.attempt}</small>
+        {(["inputs", "outputs"] as const).map(kind => retained[kind].length > 0 && <section key={kind}>
+          <h3>{kind === "inputs" ? "Input documents" : "Output documents"}</h3>
+          {retained[kind].map((doc,i) => <StageDocument key={i} doc={doc} select={select}
+            origin={kind === "inputs" ? originStage(doc,stage,stages,runInput) : undefined}/>)}
+        </section>)}
+      </section>}
+      {(!retained || input !== undefined) && <><h3>Input</h3>
       {input !== undefined ? (
         pretty(input)
       ) : prompt ? (
         <p>{prompt}</p>
       ) : (
         <p>No stage input in the recorded events.</p>
-      )}
+      )}</>}
       {stage.activity && (
         <Calls
           key={stage.activity}
@@ -288,6 +302,8 @@ function Graph() {
         </div>
         {current && (
           <Inspector
+            stages={stages}
+            select={select}
             key={current.id}
             stage={current}
             close={() => select(undefined)}
