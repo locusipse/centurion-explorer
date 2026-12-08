@@ -10,7 +10,7 @@ interface Bundle {
   input_contract: unknown;
   definition_id?: string;
 }
-interface BundleSource extends Bundle {
+export interface BundleSource extends Bundle {
   source: string;
   sha256: string;
   modules: string[];
@@ -169,6 +169,7 @@ export async function bundlePage(
         Version {b.version} · {b.published ? "Published" : "Installed"}
         {b.definition_id && <> · <a href={bundleUrl(b) + "/runs"}>View runs</a></>}
       </p>
+      {frozen && <p><a href={bundleUrl(b) + "/compare"}>Compare versions →</a></p>}
       <div className="bundle-browser">
         <nav aria-label="Bundle contents">
           <h2>Contents</h2>

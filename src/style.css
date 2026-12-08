@@ -441,3 +441,21 @@ main {
   flex-wrap: wrap;
   gap: 0.5rem 1.25rem;
 }
+
+.diff-scroll { overflow: auto; max-height: 68vh; }
+.line-diff { border-collapse: collapse; width: 100%; font-size: .85rem; }
+.line-diff td, .line-diff th { padding: .2rem .4rem; vertical-align: top; }
+.line-diff th { position: sticky; top: 0; background: #e8eee8; }
+.line-diff .line-no { width: 1%; text-align: right; color: #627368; background: #eff3ee; }
+.diff-code { white-space: pre; tab-size: 2; }
+.diff-code.add { background: #def3df; }
+.diff-code.del { background: #fbe5e2; }
+.diff-sign { display: inline-block; width: 1.3em; }
+.diff-state { display: block; font-size: .73rem; font-weight: normal; }
+.diff-toggle { display: flex; gap: .75rem; }
+.diff-toggle [aria-current] { font-weight: bold; text-decoration-thickness: 2px; }
+.diff-versions { justify-content: flex-start; }
+.line-diff { table-layout: fixed; min-width: 32rem; }
+.line-diff .number-col { width: 2.6rem; }
+.diff-code, .diff-code code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-code small { font: .72rem sans-serif; color: #525d53; }
