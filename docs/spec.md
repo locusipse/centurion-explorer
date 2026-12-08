@@ -56,3 +56,19 @@ Requirement IDs refer to the [Explorer PRD](https://github.com/locusipse/product
 ### Recorded document handoffs
 
 The worker returns `document_receipt_v1` with `inputs` and `outputs` arrays as part of its activity result. A document has `name`, exact UTF-8 `text` and its lowercase hex `sha256`. An input's `source` is either `"run-input"` (the run input carries a `documents_v1` array), or an object with the producing `activity_id` and `attempt_id`. Explorer checks the producer's native completion event and the document's name, digest and contents. Missing or mismatched evidence leaves the source unlinked. These texts are explicitly retained in workflow history for its lifetime. This first slice supports completed activities within one run. See the [Workbench scenario](https://github.com/locusipse/product-workbench/tree/main/scenarios/document-handoff).
+
+## Local eval dashboard
+
+A locally configured Workbench runner adds an Evals workspace. A user
+selects registered evidence, edits typed eval settings, and saves a
+configuration revision. A run evaluates that revision offline or replays
+a retained Centurion workflow definition. Run history preserves revision,
+grader version, and verdicts with source evidence. A comparison lists
+both configurations and each side's verdict for the same check. The
+workflow result links to historical inspection when the connected daemon
+has the run.
+
+Explorer delegates eval storage and commands to Workbench. The opt-in
+local route requires a same-origin form submission to write a revision
+or run. Hosted operation and the ordinary Centurion browsing routes
+retain their existing transport. [Local setup](../README.md#run-local-workbench-evals)

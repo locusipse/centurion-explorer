@@ -11,6 +11,7 @@ Explorer is a read-only web viewer. Consult the [project-standards](https://gith
 | Run the fan-out graph demo and reproduce the approval sequence | [Release rehearsal](examples/release-rehearsal/README.md) |
 | Dashboard, historical runs and bundle inspection | [Local setup](README.md#run-locally) and [feature specification](docs/spec.md) |
 | Local service, browser and daemon connections | [Architecture](docs/architecture.md) |
+| Configure, run and compare local evals | [Local Workbench evals](README.md#run-local-workbench-evals) |
 | Architecture decisions and upstream contracts | [Decision references](docs/adr/README.md) |
 | Upstream read operations | [Engine protocol](https://github.com/locusipse/centurion-engine/blob/master/docs/protocol.md) |
 

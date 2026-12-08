@@ -1,4 +1,4 @@
-import { LayoutDashboard, History, Layers3, Workflow } from "lucide-react";
+import { LayoutDashboard, History, Layers3, Workflow, ListChecks } from "lucide-react";
 import { Code } from "./code.js";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -37,7 +37,7 @@ function Json({ value }: { value: unknown }) {
   return <Code source={JSON.stringify(value, null, 2) ?? ""} language="json" />;
 }
 
-export function layout(title: string, body: ReactNode, section: "overview" | "runs" | "bundles" = "runs") {
+export function layout(title: string, body: ReactNode, section: "overview" | "runs" | "bundles" | "evals" = "runs") {
   return (
     "<!doctype html>" +
     renderToStaticMarkup(
@@ -55,7 +55,11 @@ export function layout(title: string, body: ReactNode, section: "overview" | "ru
             <nav aria-label="Main navigation">
               {([{id:"overview", href:"/", name:"Dashboard", Icon:LayoutDashboard},
                  {id:"runs", href:"/runs", name:"Run history", Icon:History},
-                 {id:"bundles", href:"/bundles", name:"Workflow bundles", Icon:Layers3}] as const).map(({id,href,name,Icon}) =>
+                 {id:"bundles", href:"/bundles", name:"Workflow bundles", Icon:Layers3},
+                 ...(!process.env.EXPLORER_HOSTED_CONFIG &&
+                     process.env.EXPLORER_EVAL_WORKBENCH?.startsWith("/") &&
+                     process.env.EXPLORER_EVAL_STORE?.startsWith("/")
+                   ? [{id:"evals", href:"/evals", name:"Evals", Icon:ListChecks}] : [])] as const).map(({id,href,name,Icon}) =>
                 <a key={id} href={href} aria-current={section === id ? "page" : undefined}><Icon size={18} aria-hidden="true"/>{name}</a>)}
             </nav>
           </aside>
