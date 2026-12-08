@@ -114,6 +114,15 @@ test("Colours task casts require a matching Claude print receipt", async (t) => 
     assert.match((await loadRecording(dir,"run",codex)).reason, /contains no terminal output/);
     assert.match((await loadRecording(dir,"run",{...codex, output:{...codex.output,vendor:"claude"}})).reason, /file is unavailable/);
   }
+  await writeFile(join(dir, "T-004.cast"), bytes);
+  const green = { ...receipt, task: "T-004", recording: "T-004.cast" };
+  const interactive = {
+    ...call,
+    implementation: "docker-codex-interactive",
+    output: { ...green, vendor: "codex", mode: "interactive", profile: "codex-interactive", implementation: "docker-codex-interactive" },
+  };
+  assert.match((await loadRecording(dir, "run", interactive)).reason, /contains no terminal output/);
+  assert.match((await loadRecording(dir, "run", { ...call, output: green })).reason, /file is unavailable/);
   for (const change of [
     { task: "T-002" },
     { recording: "other.cast" },

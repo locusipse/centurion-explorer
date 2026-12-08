@@ -26,6 +26,20 @@ for (const policy of ["full", "metadata"]) {
           });
           assert.equal(calls.length, 2);
           assert.notEqual(calls[0].attempt_id, calls[1].attempt_id);
+          for (const call of calls) {
+            const pane = origin + "/runs/" + run.id + "/terminals/closed-session?attempt=" + call.attempt_id;
+            assert.equal((await page.goto(pane)).status(), 200);
+            assert.equal((await page.reload()).status(), 200);
+            assert.match(await page.$eval("#terminal-state", (node) => node.textContent), /no longer live.*Outcome:/);
+            if (policy === "metadata") {
+              assert.match(await page.$eval("#terminal-state", (node) => node.textContent), /Metadata only by capture policy/);
+              assert.equal(await page.$("#terminal-replay"), null);
+            } else {
+              assert.ok((await page.$eval("#terminal-replay", (node) => node.href)).endsWith("/recordings/" + call.id));
+            }
+          }
+          const missing = origin + "/runs/" + run.id + "/terminals/closed-session?attempt=wrong-attempt";
+          assert.equal((await fetch(missing)).status, 404);
           const logs = origin + "/runs/" + run.id + "/logs";
           await page.goto(logs);
           const retry = calls[1].attempt_id;
@@ -91,7 +105,7 @@ for (const policy of ["full", "metadata"]) {
         },
         ({ dir }) =>
           copyFile(join(source, "centurion.db"), join(dir, "runs.db")),
-        { recordingsDirectory: source },
+        { recordingsDirectory: source, terminalSocket: join(source, "closed.sock") },
       );
     },
   );
