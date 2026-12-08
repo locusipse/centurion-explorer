@@ -1,5 +1,5 @@
 import { dashboard } from "./dashboard.js";
-import { bundleList, bundlePage, catalog, definitionNames } from "./bundles.js";
+import { bundleList, bundlePage, bundleUrl, catalog, definitionNames } from "./bundles.js";
 import { availableOutputs, outputPage, readOutput } from "./output.js";
 import { artifacts, retainedBytes } from "./artifact.js";
 import { captureReasons, loadRecording, receiptDigest, sessionCall } from "./recording.js";
@@ -433,14 +433,15 @@ createServer(async (req, res) => {
     }
     const match = /^\/runs\/([^/]+)$/.exec(url.pathname);
     if (!match) throw new EngineError("not_found", "Unknown page");
-    res.end(
-      detail(
-        await query<Detail>(socket, scope, "run.get", {
-          run_id: decodeURIComponent(match[1]),
-        }),
-        Boolean(terminalSocket),
-      ),
-    );
+    const data = await query<Detail>(socket, scope, "run.get", {
+      run_id: decodeURIComponent(match[1]),
+    });
+    const bundles = await catalog(socket, scope).catch(() => null);
+    const runBundle = bundles?.find(b => b.definition_id === data.run.definition_id);
+    res.end(detail(data, Boolean(terminalSocket), runBundle && {
+      label: runBundle.name + " @" + runBundle.version,
+      href: bundleUrl(runBundle),
+    }));
   } catch (error) {
     const code = error instanceof EngineError ? error.code : "unavailable";
     const [status, message] =
