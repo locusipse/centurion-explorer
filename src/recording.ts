@@ -150,7 +150,10 @@ function coloursCast(call: Effect) {
     typeof fields.recording_sha256 !== "string"
   )
     return;
-  for (const task of ["T-001", "T-002", "T-003"]) {
+  const tasks = call.implementation === "docker-codex-interactive"
+    ? ["T-001", "T-002", "T-003", "T-004"]
+    : ["T-001", "T-002", "T-003"];
+  for (const task of tasks) {
     const filename = task + ".cast";
     if (fields.task === task && fields.recording === filename) return filename;
   }

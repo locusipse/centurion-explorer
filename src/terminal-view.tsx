@@ -29,6 +29,28 @@ export function terminalList(run: string, terminals: Terminal[] | null) {
   );
 }
 
+export function endedTerminalPage(
+  run: string,
+  attempt: string,
+  result: { activity: string; outcome: string; reason?: string; replay?: string },
+) {
+  const base = runPath(run);
+  const log = base + "/logs?activity=" + encodeURIComponent(result.activity) + "#attempt-" + encodeURIComponent(attempt);
+  return layout(
+    "Ended terminal",
+    <>
+      <p><a href={base}>← Back to run</a></p>
+      <h1>Ended terminal</h1>
+      <p>Activity {result.activity} · Attempt {attempt}</p>
+      <p><a href={log}>Attempt logs →</a></p>
+      <p id="terminal-state" role="status">
+        This terminal is no longer live. Outcome: {result.outcome}. {result.reason}
+      </p>
+      {result.replay && <a id="terminal-replay" href={result.replay}>Play terminal recording</a>}
+    </>,
+  );
+}
+
 export function terminalPage(terminal: Terminal) {
   const base = runPath(terminal.run_id);
   const frame = `${base}/terminals/${terminal.session_id}/screen?attempt=${encodeURIComponent(terminal.attempt_id)}`;

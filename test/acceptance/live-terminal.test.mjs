@@ -57,6 +57,7 @@ test("Explorer opens only the owning run's terminal and clears withdrawn frames"
       await Promise.all([page.waitForNavigation(), page.click('a[href$="/terminals"]')]);
       await Promise.all([page.waitForNavigation(), page.click('a[href$="/live-a"]')]);
       await page.waitForFunction(() => document.querySelector("#terminal-screen").textContent.includes("ready"));
+      assert.equal(new URL(page.url()).searchParams.get("attempt"), "attempt-a");
       assert.equal(await page.$("#terminal-screen script"), null);
       assert.match(await page.$eval("#terminal-state", (node) => node.textContent), /80 × 24/);
       if (process.env.CENTURION_TERMINAL_CLI) {

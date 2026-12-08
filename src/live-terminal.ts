@@ -29,6 +29,7 @@ async function follow(
         frame.state === "waiting" ? "Waiting for the first screen…" :
         "This terminal is no longer live.";
       if (frame.state === "unavailable") {
+        if (typeof frame.outcome === "string") state.textContent += " Outcome: " + frame.outcome + ".";
         if (typeof frame.reason === "string") state.textContent += " " + frame.reason;
         if (typeof frame.replay === "string" && frame.replay.startsWith("/runs/")) {
           replay.href = frame.replay;
@@ -47,7 +48,14 @@ async function follow(
 }
 
 if (view?.dataset.frame && state && screen && replay) {
-  void follow(new URL(view.dataset.frame, window.location.href), state, screen, replay);
+  const endpoint = new URL(view.dataset.frame, window.location.href);
+  const attempt = endpoint.searchParams.get("attempt");
+  if (attempt) {
+    const pane = new URL(window.location.href);
+    pane.searchParams.set("attempt", attempt);
+    history.replaceState(history.state, "", pane);
+  }
+  void follow(endpoint, state, screen, replay);
 }
 
 export {};
