@@ -28,6 +28,13 @@ for (const policy of ["full", "metadata"]) {
           assert.notEqual(calls[0].attempt_id, calls[1].attempt_id);
           const logs = origin + "/runs/" + run.id + "/logs";
           await page.goto(logs);
+          const retry = calls[1].attempt_id;
+          await page.click('a[href$="#attempt-' + retry + '"]');
+          assert.equal(await page.$eval(":target h3 small", (el) => el.textContent), retry);
+          if (process.env.EXPLORER_SCREENSHOT_DIR && policy === "full") {
+            await mkdir(process.env.EXPLORER_SCREENSHOT_DIR, { recursive: true });
+            await page.screenshot({ path: join(process.env.EXPLORER_SCREENSHOT_DIR, "retry-logs.png") });
+          }
           if (policy === "metadata") {
             assert.equal(
               await page.$$eval(

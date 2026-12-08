@@ -38,7 +38,7 @@ export function terminalPage(terminal: Terminal) {
       <p><a href={base + "/terminals"}>← Live terminals</a></p>
       <h1>Live terminal</h1>
       <p>Activity {terminal.activity_id} · Attempt {terminal.attempt_id}</p>
-      <p><a href={base + "/logs?activity=" + encodeURIComponent(terminal.activity_id)}>Activity logs →</a></p>
+      <p><a href={base + "/logs?activity=" + encodeURIComponent(terminal.activity_id) + "#attempt-" + encodeURIComponent(terminal.attempt_id)}>Attempt logs →</a></p>
       <section id="live-terminal" data-frame={frame}>
         <p id="terminal-state" role="status">Connecting to the terminal…</p>
         <pre id="terminal-screen" aria-label="Read-only terminal screen" hidden />

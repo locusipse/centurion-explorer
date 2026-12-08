@@ -205,9 +205,9 @@ export function activityLogs(
               {Array.from(
                 grouped(items, "attempt_id"),
                 ([attempt, records], i) => (
-                  <section key={attempt} className="attempt">
+                  <section key={attempt} className="attempt" id={"attempt-" + attempt}>
                     <h3>
-                      Attempt {i + 1} <small>{attempt}</small>
+                      <a href={logs + (query.size ? "?" + query : "") + "#attempt-" + encodeURIComponent(attempt)}>Attempt {i + 1}</a> <small>{attempt}</small>
                     </h3>
                     {records.map((call) => (
                       <div key={call.id}>

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { activityLogs } from "../dist/logs.js";
+import { terminalPage } from "../dist/terminal-view.js";
+test("the terminal links to its own attempt within the activity logs", () => {
+  const html = terminalPage({run_id: "run", session_id: "session", activity_id: "activity", attempt_id: "retry-2"});
+  assert.match(html, /href="\/runs\/run\/logs\?activity=activity#attempt-retry-2"/);
+});
+
 test("shows each recorded attempt and preserves absent, null and redacted payloads", () => {
   const call = {
     id: 1,
