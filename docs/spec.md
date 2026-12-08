@@ -74,3 +74,12 @@ Explorer delegates eval storage and commands to Workbench. The opt-in
 local route requires a same-origin form submission to write a revision
 or run. Hosted operation and the ordinary Centurion browsing routes
 retain their existing transport. [Local setup](../README.md#run-local-workbench-evals)
+
+The same local workspace can review and start a registered live eval.
+Review shows the selected profile, both submission digests, the cost
+estimate and the budget. The form confirms the registered revision,
+profile and budget with Workbench. Workbench owns the job and gives
+Explorer a stable ID. Reloading or leaving the page does not change the
+job. Explorer reads the saved status, shows retained run IDs and checks,
+and compares finished reports. A completed job can expose its one
+walkthrough if the graded digest still matches the retained bytes.

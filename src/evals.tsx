@@ -3,6 +3,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute } from "node:path";
 
 import { layout } from "./pages.js";
+import {
+  LiveEvals, LiveJobDetail, liveJobUrl, liveStartRequest,
+  type Check, type EvalReport, type LiveJob, type LiveSource,
+} from "./live-evals.js";
+import { liveWalkthrough } from "./eval-walkthrough.js";
 
 type Definition = {
   revision: string;
@@ -13,28 +18,19 @@ type Definition = {
   expected_status?: string;
   expected_result?: unknown;
 };
-type Check = {
-  status: string;
-  evidence?: string;
-  detail?: string;
-  quote?: string;
-  overlap_ns?: number;
-  minimum_ms?: number;
-};
 type Run = {
   id: string;
   started_at: string;
   definition: Definition;
-  report: {
-    status: string;
-    grader_version: number;
-    profile?: string;
-    centurion_run_id?: string;
-    definition_id?: string;
-    stages: Record<string, { status: string; checks: Record<string, Check> }>;
-  };
+  report: EvalReport;
 };
-type Dashboard = { sources: string[]; definitions: Definition[]; runs: Run[] };
+type Dashboard = {
+  sources: string[];
+  definitions: Definition[];
+  runs: Run[];
+  live_sources?: LiveSource[];
+  live_jobs?: LiveJob[];
+};
 type Runner = { checkout: string; store: string; centurion: string };
 
 export function configuredEvalRunner(): Runner | undefined {
@@ -52,8 +48,8 @@ function invoke<T>(runner: Runner, request: object) {
     ], { cwd: runner.checkout, timeout: 60_000, maxBuffer: 8 * 1024 * 1024 }, (failure, stdout) => {
       try {
         const value = JSON.parse(stdout);
-        if (failure || typeof value.error === "string")
-          reject(Error(value.error ?? "Workbench could not finish the request."));
+        if (failure)
+          reject(Error(typeof value?.error === "string" ? value.error : "Workbench could not finish the request."));
         else resolve(value as T);
       } catch {
         reject(Error("Workbench did not return an eval response."));
@@ -64,8 +60,8 @@ function invoke<T>(runner: Runner, request: object) {
   });
 }
 
-function flatten(run: Run): Map<string, Check> {
-  return new Map(Object.entries(run.report.stages).flatMap(([stage, report]) =>
+function flatten(report: EvalReport): Map<string, Check> {
+  return new Map(Object.entries(report.stages).flatMap(([stage, report]) =>
     Object.entries(report.checks).map(([id, check]) => [stage + " / " + id, check]),
   ));
 }
@@ -87,8 +83,8 @@ function Compare({ runs, left, right }: { runs: Run[]; left: string | null; righ
   const baseline = runs.find(run => run.id === left);
   const candidate = runs.find(run => run.id === right);
   if (runs.length < 2) return null;
-  const before = baseline && flatten(baseline);
-  const after = candidate && flatten(candidate);
+  const before = baseline && flatten(baseline.report);
+  const after = candidate && flatten(candidate.report);
   const changed = (key: string) => {
     const left = before?.get(key), right = after?.get(key);
     return left?.status !== right?.status || left?.overlap_ns !== right?.overlap_ns ||
@@ -133,11 +129,21 @@ function Compare({ runs, left, right }: { runs: Run[]; left: string | null; righ
   );
 }
 
+function ReportChecks({ report }: { report: EvalReport }) {
+  return <table><thead><tr><th scope="col">Check</th><th scope="col">Verdict</th><th scope="col">Evidence</th></tr></thead>
+    <tbody>{[...flatten(report)].map(([label, check]) =>
+      <tr key={label}><th scope="row">{label}</th><td><CheckResult check={check} /></td>
+        <td>{check.evidence}{check.detail && <p>{check.detail}</p>}{check.quote && <blockquote>{check.quote}</blockquote>}</td></tr>,
+    )}</tbody>
+  </table>;
+}
+
 function page(state: Dashboard, url: URL) {
   const selected = state.definitions.find(item => item.revision === url.searchParams.get("edit"));
   const focused = url.searchParams.get("run");
   return layout("Evals", <>
     <h1>Evals</h1>
+    <LiveEvals sources={state.live_sources ?? []} jobs={state.live_jobs ?? []} selected={url.searchParams.get("live")} />
     <section>
       <h2>{selected ? "Edit eval revision" : "Configure an eval"}</h2>
       {state.sources.length === 0 ? <p>Register retained evidence in Workbench to configure an eval.</p> :
@@ -200,12 +206,7 @@ function page(state: Dashboard, url: URL) {
             : <a href={"/runs/" + encodeURIComponent(run.report.centurion_run_id)}>Centurion run</a>}
         </p>}
         {run.report.definition_id && <p>Workflow definition <code>{run.report.definition_id}</code></p>}
-        <table><thead><tr><th scope="col">Check</th><th scope="col">Verdict</th><th scope="col">Evidence</th></tr></thead>
-          <tbody>{[...flatten(run)].map(([label, check]) =>
-            <tr key={label}><th scope="row">{label}</th><td><CheckResult check={check} /></td>
-              <td>{check.evidence}{check.detail && <p>{check.detail}</p>}{check.quote && <blockquote>{check.quote}</blockquote>}</td></tr>,
-          )}</tbody>
-        </table>
+        <ReportChecks report={run.report} />
       </details>)}
       {!state.runs.length && <p>No evals have run.</p>}
     </section>
@@ -233,7 +234,40 @@ export async function serveEvals(
 ) {
   if (req.method === "GET") {
     try {
-      res.end(page(await invoke<Dashboard>(runner, { op: "list" }), url));
+      const id = url.searchParams.get("job");
+      if (id === null) {
+        res.end(page(await invoke<Dashboard>(runner, { op: "list" }), url));
+      } else {
+        if (!/^[a-f0-9]{32}$/.test(id)) {
+          res.writeHead(404).end(layout("Live eval unavailable", "Unknown live eval job.", "evals"));
+          return;
+        }
+        const job = await invoke<LiveJob>(runner, { op: "live_status", id });
+        const format = url.searchParams.get("format");
+        if (format === "json") {
+          res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" })
+            .end(JSON.stringify({ state: job.state, stage: job.stage, updated_at: job.updated_at }));
+        } else if (format === "walkthrough") {
+          const bytes = await liveWalkthrough(job).catch(() => undefined);
+          if (!bytes) {
+            res.writeHead(404).end(layout("Walkthrough unavailable", "The retained walkthrough is unavailable.", "evals"));
+            return;
+          }
+          res.writeHead(200, {
+            "Content-Type": "video/mp4",
+            "Content-Length": bytes.length,
+            "Content-Disposition": 'attachment; filename="colours-end-to-end.mp4"',
+          }).end(bytes);
+        } else {
+          res.end(layout("Live eval", <LiveJobDetail job={job}>
+            {job.report && <section>
+              <h2>Eval checks</h2>
+              <a href={"/evals?right=" + encodeURIComponent(job.id)}>Compare this run</a>
+              <ReportChecks report={job.report} />
+            </section>}
+          </LiveJobDetail>, "evals"));
+        }
+      }
     } catch (error) {
       res.writeHead(503).end(layout("Evals unavailable", (error as Error).message, "evals"));
     }
@@ -260,6 +294,14 @@ export async function serveEvals(
     } else if (op === "run") {
       const result = await invoke<Run>(runner, { op, revision: input.get("revision") });
       location = "/evals?run=" + encodeURIComponent(result.id) + "#eval-run-" + encodeURIComponent(result.id);
+    } else if (op === "live_start") {
+      const job = await invoke<LiveJob>(runner, liveStartRequest(input));
+      location = liveJobUrl(job.id);
+    } else if (op === "live_regrade") {
+      const id = input.get("id");
+      if (!id || !/^[a-f0-9]{32}$/.test(id)) throw Error("Unknown live eval job.");
+      const job = await invoke<LiveJob>(runner, { op, id });
+      location = liveJobUrl(job.id);
     } else {
       throw Error("Unknown eval operation.");
     }
