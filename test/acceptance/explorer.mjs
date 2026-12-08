@@ -44,7 +44,7 @@ async function localPort() {
 export async function withExplorer(
   check,
   prepare,
-  { recordingsDirectory, terminalSocket, reducedMotion } = {},
+  { recordingsDirectory, terminalSocket, reducedMotion, evalRunner } = {},
 ) {
   const engine = process.env.CENTURION_WORKFLOW ?? "centurion-workflow";
   const firefox = process.env.FIREFOX_BIN;
@@ -77,6 +77,8 @@ export async function withExplorer(
         EXPLORER_RECORDINGS_DIR: recordingsDirectory ?? "",
         EXPLORER_TERMINAL_SOCKET: terminalSocket ?? "",
         EXPLORER_SCOPE: "local",
+        EXPLORER_EVAL_WORKBENCH: evalRunner ? join(dir, "workbench") : "",
+        EXPLORER_EVAL_STORE: evalRunner ? join(dir, "evals") : "",
       },
       stdio: ["ignore", "ignore", "inherit"],
     });

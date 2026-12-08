@@ -125,6 +125,11 @@ createServer(async (req, res) => {
       await serveEvals(req, res, url, origin, evalRunner);
       return;
     }
+    if (evalRunner && req.method === "GET" && url.pathname === "/eval-job.js") {
+      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" })
+        .end(readFileSync(new URL("./eval-job.js", import.meta.url)));
+      return;
+    }
     if (req.method !== "GET") {
       res.writeHead(405, { Allow: "GET" }).end();
       return;

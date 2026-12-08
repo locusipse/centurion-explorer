@@ -508,3 +508,35 @@ main {
 .eval-comparison select {
   max-width: 100%;
 }
+
+.eval-live-select,
+.eval-live-review,
+.eval-live-jobs {
+  margin-block: 1rem;
+}
+
+.eval-live-select select {
+  max-width: 100%;
+}
+
+.eval-live-review {
+  padding: 1rem;
+  border: 1px solid #ced8cf;
+  background: white;
+}
+
+.eval-live-review h3 {
+  margin-top: 0;
+}
+
+.eval-live-approve label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.eval-live-jobs caption {
+  text-align: left;
+  padding-block: 0.5rem;
+  font-weight: 600;
+}
