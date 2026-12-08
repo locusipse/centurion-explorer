@@ -1,6 +1,6 @@
 # Release rehearsal
 
-The [video](../../docs/media/fan-out-rehearsal.mp4) follows one parent and four owned child runs. The first pair checks a schema and links. The links fixture fails deliberately. The parent collects both outcomes, asks for approval, and starts a second pair of checks that both pass.
+The [video](https://github.com/locusipse/centurion-explorer/pull/27) follows one parent and four owned child runs. The first pair checks a schema and links. The links fixture fails deliberately. The parent collects both outcomes, asks for approval, and starts a second pair of checks that both pass.
 
 From the Explorer checkout, install the bundles into a fresh local database. Keep the daemon running in the first terminal.
 

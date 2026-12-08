@@ -6,7 +6,7 @@ Product direction lives in the [Explorer product documents](https://github.com/l
 
 The [feature specification](docs/spec.md) covers run discovery, live history and per-attempt logs.
 
-[Watch a workflow run in Explorer (37-second video)](docs/media/workflow-to-explorer.mp4). Follow a Lua workflow from the terminal into the run viewer, see it wait for approval, then watch its history update after the author approves it from the CLI.
+[Watch a workflow run in Explorer (37-second video)](https://github.com/locusipse/centurion-explorer/pull/15). Follow a Lua workflow from the terminal into the run viewer, see it wait for approval, then watch its history update after the author approves it from the CLI.
 
 ## Run locally
 
@@ -28,13 +28,13 @@ Open http://127.0.0.1:4317/ for the dashboard. Its cards summarize the latest 50
 
 Open **Workflow bundles** to select an installed version, read its entry script and named Lua modules, and inspect its JSON contract and metadata. Source comes from the installed definition. A daemon that advertises only `bundle.list` shows catalog metadata and contracts. Rebuild and restart the engine daemon with `bundle.get` support to view frozen source.
 
-Choose **Compare versions** to inspect the entry script, named modules and JSON contract side by side or in a unified diff. Each version links to its runs. [Watch the release-gate comparison](docs/media/bundle-diff.mp4).
+Choose **Compare versions** to inspect the entry script, named modules and JSON contract side by side or in a unified diff. Each version links to its runs. [Watch the release-gate comparison](https://github.com/locusipse/centurion-explorer/pull/31).
 
 The default scope is `local`, matching the engine CLI principal. Use `EXPLORER_SCOPE` to select another scope at startup and `PORT` to choose the local port. For the recorded Colours Codex workflow, use `EXPLORER_SCOPE=centurion.session`. When history is empty, check both the database socket and the scope that owns the run. Run `npm test` to check the build and page behavior.
 
-On a run page, open **Workflow graph** to follow recorded stages. Select a stage for its input, outcome and event evidence. Open activity calls in the panel to inspect captured inputs by attempt. The active-stage indicator respects reduced-motion settings. [Watch the graph follow an approval](docs/media/workflow-graph.mp4).
+On a run page, open **Workflow graph** to follow recorded stages. Select a stage for its input, outcome and event evidence. Open activity calls in the panel to inspect captured inputs by attempt. The active-stage indicator respects reduced-motion settings. [Watch the graph follow an approval](https://github.com/locusipse/centurion-explorer/pull/26).
 
-[Watch the fan-out rehearsal](docs/media/fan-out-rehearsal.mp4) to see a parent pause and resume, collect one failed check, wait for review and join two successful branches. The video shows the parent and child graph pages side by side. The [two Lua bundles](examples/release-rehearsal/) run locally and use approval prompts and timers.
+[Watch the fan-out rehearsal](https://github.com/locusipse/centurion-explorer/pull/27) to see a parent pause and resume, collect one failed check, wait for review and join two successful branches. The video shows the parent and child graph pages side by side. The [two Lua bundles](examples/release-rehearsal/) run locally and use approval prompts and timers.
 
 On a run page, event history opens at the beginning and follows new events. Filter the current page by event type, activity, or command. Open a row for its recorded payload and use its sequence link to revisit it. Explorer displays up to 100 events at once. Older and newer pages remain available from the daemon. During a disconnection the current page stays visible while the browser retries from its last received sequence.
 
