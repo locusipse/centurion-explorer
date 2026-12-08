@@ -6,7 +6,7 @@ import { streamHistory } from "./stream.js";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { query, EngineError, type Detail, type RunPage } from "./engine.js";
-import { layout, listing, detail, statuses, isFinal } from "./pages.js";
+import { layout, listing, detail, flowPage, statuses, isFinal } from "./pages.js";
 import { listTerminals, readTerminal, terminalId } from "./terminal.js";
 import { endedTerminalPage, terminalList, terminalPage } from "./terminal-view.js";
 
@@ -52,6 +52,10 @@ const origin = policyPath ? loadPolicy(policyPath).origin : "http://127.0.0.1:" 
 const host = new URL(origin).host;
 const css = readFileSync(new URL("../src/style.css", import.meta.url));
 const playerAssets = new Map([
+  ...(["js", "css"] as const).map(ext => ["/flow-ui." + ext, {
+    type: ext === "js" ? "text/javascript" : "text/css",
+    bytes: readFileSync(new URL("./flow-ui." + ext, import.meta.url)),
+  }] as const),
   ["/process-output.js", {type:"text/javascript", bytes:readFileSync(new URL("./process-output.js",import.meta.url))}],
   [
     "/player.js",
@@ -312,6 +316,33 @@ createServer(async (req, res) => {
         await query<Detail>(socket, scope, "run.get", { run_id: runId });
         res.end(activityLogs(runId, activity, null, event));
       }
+      return;
+    }
+    const stageInteractions = /^\/runs\/([^/]+)\/flow\/interactions$/.exec(url.pathname);
+    if (stageInteractions) {
+      const {interactions} = await query<Detail>(socket, scope, "run.get", {run_id: decodeURIComponent(stageInteractions[1])});
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(interactions));
+      return;
+    }
+    const stageCalls = /^\/runs\/([^/]+)\/flow\/calls$/.exec(url.pathname);
+    if (stageCalls) {
+      const activity = url.searchParams.get("activity");
+      if (!activity) throw new EngineError("invalid", "Activity required");
+      const result = await query<{ calls: Effect[] }>(socket, scope, "run.effects", {
+        run_id: decodeURIComponent(stageCalls[1]), activity_id: activity,
+      });
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(
+        result.calls.map(({ capability, attempt_id, capture, input, output, failure }) => ({
+          capability, attempt_id, capture, ...(capture === "full" ? { input, output, failure } : {}),
+        }))
+      ));
+      return;
+    }
+    const flow = /^\/runs\/([^/]+)\/flow$/.exec(url.pathname);
+    if (flow) {
+      const id = decodeURIComponent(flow[1]);
+      const detail = await query<Detail>(socket, scope, "run.get", {run_id: id});
+      res.end(flowPage(detail));
       return;
     }
     const history = /^\/runs\/([^/]+)\/events$/.exec(url.pathname);

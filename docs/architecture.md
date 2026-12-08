@@ -34,6 +34,10 @@ while the pane is open. It retains no copy and uses the playback route
 only for recordings identified by an authorized receipt.
 [Centurion feed contract](https://github.com/locusipse/centurion/blob/main/docs/adr/0074-shared-live-terminal-views.md)
 
+## Workflow graph
+
+The graph page replays the authorized event stream from sequence zero, keeps the first and latest event per stage, and resumes by sequence on reconnect. Stages are scoped to one run. The graph lays out overlapping command intervals in separate lanes and uses the recorded order to connect settled stages. Selecting an activity reads its capability calls under the same principal and capture policy as the logs page. The build bundles [React Flow](https://github.com/xyflow/xyflow) locally.
+
 ## Verification
 
 The [browser suite](../test/acceptance/) starts an isolated daemon, database, Explorer process and Firefox instance. Its compatibility case replays real records through a test peer with optional operations disabled. The [feature specification](spec.md) gives the acceptance scenarios. [Decision references](adr/README.md) identify the owners of the upstream contracts.
