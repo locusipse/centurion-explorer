@@ -1,3 +1,4 @@
+import { availableOutputs, outputPage, readOutput } from "./output.js";
 import { artifacts, retainedBytes } from "./artifact.js";
 import { loadRecording, receiptDigest, sessionCall } from "./recording.js";
 import { activityLogs, recordingPage, type Effect } from "./logs.js";
@@ -26,6 +27,7 @@ const origin = policyPath ? loadPolicy(policyPath).origin : "http://127.0.0.1:" 
 const host = new URL(origin).host;
 const css = readFileSync(new URL("../src/style.css", import.meta.url));
 const playerAssets = new Map([
+  ["/process-output.js", {type:"text/javascript", bytes:readFileSync(new URL("./process-output.js",import.meta.url))}],
   [
     "/player.js",
     {
@@ -178,6 +180,20 @@ createServer(async (req, res) => {
       }));
       return;
     }
+    const channel = /^\/runs\/([^/]+)\/logs\/output\/([1-9]\d*)(\/rows)?$/.exec(url.pathname);
+    if (channel) {
+      const run=decodeURIComponent(channel[1]);
+      const {calls}=await query<{calls:Effect[]}>(socket,scope,"run.effects",{run_id:run});
+      const call=calls.find(call=>String(call.id)===channel[2]);
+      if(!call || call.capture!=="full" || !source.recordings)throw new EngineError("not_found","Output unavailable");
+      const raw=url.searchParams.get("after")??"0";
+      if(!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw)))throw new EngineError("invalid","Invalid output cursor");
+      const feed=await readOutput(source.recordings,run,call,Number(raw)).catch(()=>undefined);
+      if(!feed){res.writeHead(410).end(layout("Process output","Retained output is unavailable."));return}
+      if(channel[3])res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(feed));
+      else res.end(outputPage(run,call));
+      return;
+    }
     const artifactPath = /^\/runs\/([^/]+)\/logs\/artifacts\/([1-9]\d*)\/([0-9a-f]{64})\/([A-Za-z0-9_.-]+)$/.exec(url.pathname);
     if (artifactPath) {
       const [, run, id, digest, name] = artifactPath;
@@ -260,7 +276,7 @@ createServer(async (req, res) => {
           ? await listTerminals(terminalSocket, runId).catch(() => [])
           : [];
         res.end(activityLogs(runId, activity, result.calls, event,
-          active.filter((terminal) => !activity || terminal.activity_id === activity)));
+          active.filter((terminal) => !activity || terminal.activity_id === activity), await availableOutputs(source.recordings,runId,result.calls)));
       } catch (error) {
         if (!(error instanceof EngineError && error.code === "unsupported"))
           throw error;

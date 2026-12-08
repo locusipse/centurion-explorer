@@ -141,6 +141,7 @@ export function activityLogs(
   calls: Effect[] | null,
   event?: number,
   live: Terminal[] = [],
+  outputs = new Set<number>(),
 ) {
   const run = "/runs/" + encodeURIComponent(runId),
     logs = run + "/logs";
@@ -224,6 +225,7 @@ export function activityLogs(
                             )}
                           </p>
                         )}
+                        {outputs.has(call.id) && <p><a href={logs+"/output/"+call.id}>Follow process output</a></p>}
                         {artifacts(call).map(file => <p key={file.name + file.sha256}>
                           <a href={logs + "/artifacts/" + call.id + "/" + file.sha256 + "/" + file.name}>
                             Download {file.name}</a> · {file.size_bytes} bytes
