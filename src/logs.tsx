@@ -1,3 +1,4 @@
+import { Code } from "./code.js";
 import { artifacts } from "./artifact.js";
 import { Usage } from "./usage.js";
 import {
@@ -87,7 +88,7 @@ function Call({ call }: { call: Effect }) {
         .map((key) => (
           <section key={key}>
             <h4>{key}</h4>
-            <pre>{JSON.stringify(call[key], null, 2)}</pre>
+            <Code source={JSON.stringify(call[key], null, 2) ?? ""} language="json" />
           </section>
         ))}
     </details>

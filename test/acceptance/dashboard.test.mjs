@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { withExplorer } from "./explorer.mjs";
+
+const entry = [
+  'local review = require("checks.release")',
+  "local input = json.decode(workflow.input())",
+  "",
+  'if input.channel == "hold" then',
+  '  workflow.interact("approve", [[{"version":1,"type":"approval","prompt":"Publish release?"}]])',
+  "end",
+  "return workflow.complete(json.encode(review.summary(input.channel)))",
+].join("\n");
+const moduleSource =
+  "local M = {}\nfunction M.summary(channel)\n  return {channel = channel, ready = true}\nend\nreturn M";
+
+test(
+  "navigate historical runs and inspect the installed version after its source directory is removed",
+  { timeout: 90000 },
+  () =>
+    withExplorer(
+      async ({ page, cli, origin }) => {
+        for (const channel of ["nightly", "beta", "stable", "hold"]) {
+          await cli(
+            "run",
+            "start",
+            "release-review",
+            "--input",
+            JSON.stringify({ channel }),
+          );
+        }
+        await page.goto(origin);
+        assert.equal(
+          await page.$eval(
+            'nav[aria-label="Main navigation"] [aria-current]',
+            (e) => e.textContent,
+          ),
+          "Dashboard",
+        );
+        assert.equal(await page.$$eval("tbody tr", (r) => r.length), 4);
+        const snap = async (name) => {
+          if (process.env.EXPLORER_SCREENSHOT_DIR) {
+            await mkdir(process.env.EXPLORER_SCREENSHOT_DIR, {
+              recursive: true,
+            });
+            await page.screenshot({
+              path: join(process.env.EXPLORER_SCREENSHOT_DIR, name + ".png"),
+            });
+          }
+        };
+        const click = async (selector) =>
+          Promise.all([page.waitForNavigation(), page.click(selector)]);
+        await snap("dashboard");
+        await click('.sidebar a[href="/runs"]');
+        await page.select("select[name=status]", "completed");
+        await click("form:has(select) button");
+        assert.equal(await page.$$eval("tbody tr", (r) => r.length), 3);
+        await click('.sidebar a[href="/bundles"]');
+        assert.equal(await page.$('a[href*="internal-only"]'), null);
+        await click('a[href="/bundles/release-review/1"]');
+        assert.equal(
+          await page.$eval("code.language-lua", (el) => el.textContent),
+          entry,
+        );
+        await page.waitForSelector("code .hljs-keyword");
+        await snap("bundle-source");
+        await click('a[href*="module=checks.release"]');
+        assert.equal(
+          await page.$eval("code.language-lua", (el) => el.textContent),
+          moduleSource,
+        );
+        await click('a[href*="file=contract"]');
+        await page.waitForSelector("code.language-json .hljs-attr");
+        assert.equal(
+          await page.$eval(
+            "code",
+            (el) => JSON.parse(el.textContent).required.channel,
+          ),
+          "string",
+        );
+        assert.equal(
+          (await fetch(origin + "/bundles/internal-only/1")).status,
+          404,
+        );
+        assert.equal(
+          (
+            await fetch(
+              origin + "/bundles/release-review/1?file=module&module=missing",
+            )
+          ).status,
+          404,
+        );
+        await page.setViewport({ width: 390, height: 844 });
+        assert.equal(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+          true,
+        );
+      },
+      async ({ dir, cli }) => {
+        for (const [name, user] of [
+          ["release-review", "local"],
+          ["internal-only", "other"],
+        ]) {
+          const root = join(dir, name);
+          await mkdir(join(root, "checks"), { recursive: true });
+          await writeFile(
+            join(root, "bundle.json"),
+            JSON.stringify({
+              schema_version: 1,
+              name,
+              version: 1,
+              entry: "workflow.lua",
+              lua_version: "5.5",
+              engine_version: "lua-5.5-v10",
+              input_contract: {
+                schema_version: 1,
+                additional_properties: false,
+                required: { channel: "string" },
+              },
+              authorized_principals: [user],
+            }),
+          );
+          await writeFile(join(root, "workflow.lua"), entry);
+          await writeFile(join(root, "checks", "release.lua"), moduleSource);
+          await cli("bundle", "install", root);
+          await rm(root, { recursive: true });
+        }
+      },
+    ),
+);
