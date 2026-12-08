@@ -490,3 +490,21 @@ main {
   display: inline-block;
   margin-inline-start: 0.6rem;
 }
+
+.eval-compare {
+  table-layout: fixed;
+}
+
+.eval-compare th,
+.eval-compare td,
+.eval-compare pre {
+  overflow-wrap: anywhere;
+}
+
+.eval-compare pre {
+  white-space: pre-wrap;
+}
+
+.eval-comparison select {
+  max-width: 100%;
+}

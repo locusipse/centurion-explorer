@@ -89,9 +89,15 @@ function Compare({ runs, left, right }: { runs: Run[]; left: string | null; righ
   if (runs.length < 2) return null;
   const before = baseline && flatten(baseline);
   const after = candidate && flatten(candidate);
-  const checks = [...new Set([...(before?.keys() ?? []), ...(after?.keys() ?? [])])].sort();
+  const changed = (key: string) => {
+    const left = before?.get(key), right = after?.get(key);
+    return left?.status !== right?.status || left?.overlap_ns !== right?.overlap_ns ||
+      left?.minimum_ms !== right?.minimum_ms;
+  };
+  const checks = [...new Set([...(before?.keys() ?? []), ...(after?.keys() ?? [])])]
+    .sort((a, b) => Number(changed(b)) - Number(changed(a)) || a.localeCompare(b));
   return (
-    <section>
+    <section className="eval-comparison">
       <h2>Compare eval runs</h2>
       <form action="/evals" className="tools">
         <label>Baseline <select name="left" defaultValue={left ?? runs[1].id}>
@@ -102,13 +108,20 @@ function Compare({ runs, left, right }: { runs: Run[]; left: string | null; righ
         </select></label>
         <button>Compare</button>
       </form>
-      {baseline && candidate && <table>
+      {baseline && candidate && <table className="eval-compare">
         <thead><tr><th scope="col">Evidence</th><th scope="col">Baseline</th><th scope="col">Candidate</th></tr></thead>
         <tbody>
           <tr><th scope="row">Eval revision</th><td className="mono">{baseline.definition.revision.slice(0, 12)}</td><td className="mono">{candidate.definition.revision.slice(0, 12)}</td></tr>
           <tr><th scope="row">Execution profile</th><td>{baseline.report.profile ?? "—"}</td><td>{candidate.report.profile ?? "—"}</td></tr>
           <tr><th scope="row">Grader version</th><td>{baseline.report.grader_version}</td><td>{candidate.report.grader_version}</td></tr>
-          <tr><th scope="row">Settings</th><td><pre>{JSON.stringify(baseline.definition, null, 2)}</pre></td><td><pre>{JSON.stringify(candidate.definition, null, 2)}</pre></td></tr>
+          <tr><th scope="row">Settings</th>{[baseline, candidate].map(run => (
+            <td key={run.id}>
+              <details>
+                <summary>{run.definition.source}</summary>
+                <pre>{JSON.stringify(run.definition, null, 2)}</pre>
+              </details>
+            </td>
+          ))}</tr>
           {checks.map(check => <tr key={check}>
             <th scope="row">{check}</th>
             <td><CheckResult check={before?.get(check)} /></td>
