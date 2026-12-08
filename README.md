@@ -111,3 +111,9 @@ Set `EXPLORER_HOSTED_CONFIG` to an absolute JSON file owned by the deployment op
 ```
 
 Populate `jwks.keys` with the issuer's public signing keys before starting the service. Rotate keys and membership by replacing the file atomically. Requests reread the policy. An open history stream renews within 30 seconds and closes by token expiry. Use the ordinary run and event URLs for links from CI.
+
+## Follow process output
+
+On an activity log, select **Follow process output** for an attempt whose worker publishes approved lines. Configure the producer's private evidence directory through the same local or tenant setting used for recordings. The pane follows stdout and stderr, shows withheld lines and keeps the most recent 128 rows. Refresh the logs page to discover a newly opened feed. [Worker publication contract](https://github.com/locusipse/centurion/blob/main/docs/adr/0079-publish-approved-attempt-output.md)
+
+Set `CENTURION_HOST_TESTS` to the Centurion host test binary and `FIREFOX_BIN` to Firefox. Run `npm run test:output` to watch a real process publish stdout before it exits, report an error on stderr and retry in a separate attempt.
