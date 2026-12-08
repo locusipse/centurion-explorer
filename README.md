@@ -28,7 +28,7 @@ Open http://127.0.0.1:4317/ for the dashboard. Its cards summarize the latest 50
 
 Open **Workflow bundles** to select an installed version, read its entry script and named Lua modules, and inspect its JSON contract and metadata. Source comes from the installed definition. A daemon that advertises only `bundle.list` shows catalog metadata and contracts. Rebuild and restart the engine daemon with `bundle.get` support to view frozen source.
 
-The default scope is `local`, matching the engine CLI principal. Use `EXPLORER_SCOPE` to select another scope at startup and `PORT` to choose the local port. Run `npm test` to check the build and page behavior.
+The default scope is `local`, matching the engine CLI principal. Use `EXPLORER_SCOPE` to select another scope at startup and `PORT` to choose the local port. For the recorded Colours Codex workflow, use `EXPLORER_SCOPE=centurion.session`. When history is empty, check both the database socket and the scope that owns the run. Run `npm test` to check the build and page behavior.
 
 On a run page, open **Workflow graph** to follow recorded stages. Select a stage for its input, outcome and event evidence. Open activity calls in the panel to inspect captured inputs by attempt. The active-stage indicator respects reduced-motion settings. [Watch the graph follow an approval](docs/media/workflow-graph.mp4).
 
