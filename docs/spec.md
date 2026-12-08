@@ -37,3 +37,5 @@ Hosted authentication and completed-run comparisons are subsequent slices. Hoste
 Requirement IDs refer to the [Explorer PRD](https://github.com/locusipse/products/blob/main/centurion-explorer/prd.md).
 
 **Completed-run comparison (EX7).** From a final run, enter a second run ID to compare both recorded outcomes and elapsed times. Both reads use the configured scope. Show the recorded calls on each side with links to their activities. Activity and attempt IDs are local to their run. An older engine without effect records still supports outcome comparison.
+
+**Measured model usage (EX10).** Headless session receipts can supply token counts and cost in USD. The call and activity logs display recorded values and group run totals by vendor. A filtered log totals the selected activity. Comparing two final runs displays the same measurements side by side. Partial coverage states how many calls supplied a measurement. Reused calls contribute no additional usage.
