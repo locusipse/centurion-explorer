@@ -1,3 +1,4 @@
+import { artifacts, retainedBytes } from "./artifact.js";
 import { loadRecording, receiptDigest, sessionCall } from "./recording.js";
 import { activityLogs, recordingPage, type Effect } from "./logs.js";
 import { streamHistory } from "./stream.js";
@@ -153,6 +154,26 @@ createServer(async (req, res) => {
         state: "unavailable",
         ...(replay ? { replay } : finished ? {} : { pending: true }),
       }));
+      return;
+    }
+    const artifactPath = /^\/runs\/([^/]+)\/logs\/artifacts\/([1-9]\d*)\/([0-9a-f]{64})\/([A-Za-z0-9_.-]+)$/.exec(url.pathname);
+    if (artifactPath) {
+      const [, run, id, digest, name] = artifactPath;
+      const result = await query<{calls: Effect[]}>(socket, scope, "run.effects", {run_id:decodeURIComponent(run)});
+      const call = result.calls.find(call => String(call.id) === id);
+      const selected = call && artifacts(call).find(item => item.sha256 === digest && item.name === name);
+      if (!selected) throw new EngineError("not_found", "Artifact unavailable");
+      const directory = process.env.EXPLORER_RECORDINGS_DIR;
+      if (!directory) {
+        res.writeHead(503).end(layout("Artifact", "The artifact directory is not configured."));
+        return;
+      }
+      const bytes = await retainedBytes(directory,selected).catch(() => undefined);
+      if (!bytes) {
+        res.writeHead(410).end(layout("Artifact", "This artifact is no longer available or no longer matches its receipt."));
+        return;
+      }
+      res.writeHead(200, {"Content-Type":"application/octet-stream","Content-Disposition":'attachment; filename="'+selected.name+'"',"Content-Length":bytes.length}).end(bytes);
       return;
     }
     const recording = /^\/runs\/([^/]+)\/logs\/recordings\/([1-9]\d*)$/.exec(

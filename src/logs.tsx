@@ -1,3 +1,4 @@
+import { artifacts } from "./artifact.js";
 import { Usage } from "./usage.js";
 import {
   receiptDigest,
@@ -223,6 +224,10 @@ export function activityLogs(
                             )}
                           </p>
                         )}
+                        {artifacts(call).map(file => <p key={file.name + file.sha256}>
+                          <a href={logs + "/artifacts/" + call.id + "/" + file.sha256 + "/" + file.name}>
+                            Download {file.name}</a> · {file.size_bytes} bytes
+                        </p>)}
                         <Call call={call} />
                       </div>
                     ))}
