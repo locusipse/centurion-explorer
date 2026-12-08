@@ -4,9 +4,11 @@ import { streamHistory } from "./stream.js";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { query, EngineError, type Detail, type RunPage } from "./engine.js";
-import { layout, listing, detail, statuses } from "./pages.js";
+import { layout, listing, detail, statuses, isFinal } from "./pages.js";
 import { listTerminals, readTerminal, terminalId } from "./terminal.js";
 import { terminalList, terminalPage } from "./terminal-view.js";
+
+import { comparison } from "./compare.js";
 
 const socket = process.env.EXPLORER_SOCKET;
 if (!socket) throw new Error("Set EXPLORER_SOCKET to the engine Unix socket");
@@ -101,7 +103,7 @@ createServer(async (req, res) => {
         throw new EngineError("not_found", "Terminal view unavailable");
       }
       const runDetail = await query<Detail>(socket, scope, "run.get", { run_id: run });
-      const finished = ["completed", "failed", "cancelled", "nondeterministic"].includes(runDetail.run.status);
+      const finished = isFinal(runDetail.run.status);
       const terminals = await listTerminals(terminalSocket, run).catch(() => null);
       if (!id) {
         res.end(terminalList(run, terminals));
@@ -266,6 +268,31 @@ createServer(async (req, res) => {
         ...(after ? { after } : {}),
       });
       res.end(listing(page, status));
+      return;
+    }
+    if (url.pathname === "/compare") {
+      const ids = ["left", "right"].map(key => url.searchParams.get(key)?.trim());
+      if (!ids[0] || !ids[1]) {
+        res.writeHead(400).end(layout("Compare runs", "Enter both run IDs."));
+        return;
+      }
+      const engineSocket = socket;
+      const details = await Promise.all(ids.map(run_id =>
+        query<Detail>(engineSocket, scope, "run.get", { run_id })));
+      const runs = details.map(detail => detail.run);
+      if (!runs.every(run => isFinal(run.status))) {
+        res.writeHead(409).end(layout("Compare runs", "Both runs must have finished."));
+        return;
+      }
+      const effects = await Promise.all(runs.map(async run => {
+        try {
+          return (await query<{ calls: Effect[] }>(engineSocket, scope, "run.effects", { run_id: run.id })).calls;
+        } catch (error) {
+          if (error instanceof EngineError && error.code === "unsupported") return null;
+          throw error;
+        }
+      }));
+      res.end(comparison(runs, effects));
       return;
     }
     const match = /^\/runs\/([^/]+)$/.exec(url.pathname);
