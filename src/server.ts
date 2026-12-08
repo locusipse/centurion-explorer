@@ -1,3 +1,4 @@
+import { bundleComparison } from "./bundle-diff.js";
 import { dashboard } from "./dashboard.js";
 import { bundleList, bundlePage, bundleRunHistory, bundleUrl, catalog, definitionNames } from "./bundles.js";
 import { availableOutputs, outputPage, readOutput } from "./output.js";
@@ -372,6 +373,11 @@ createServer(async (req, res) => {
     }
     if (url.pathname === "/bundles") {
       res.end(bundleList(await catalog(socket, scope)));
+      return;
+    }
+    const compareBundle = /^\/bundles\/([^/]+)\/([1-9]\d*)\/compare$/.exec(url.pathname);
+    if (compareBundle) {
+      res.end(await bundleComparison(socket, scope, decodeURIComponent(compareBundle[1]), Number(compareBundle[2]), url.searchParams));
       return;
     }
     const bundle = /^\/bundles\/([^/]+)\/([1-9]\d*)$/.exec(url.pathname);
