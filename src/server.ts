@@ -11,13 +11,19 @@ import { terminalList, terminalPage } from "./terminal-view.js";
 
 import { comparison } from "./compare.js";
 
-const socket = process.env.EXPLORER_SOCKET;
-if (!socket) throw new Error("Set EXPLORER_SOCKET to the engine Unix socket");
-const scope = process.env.EXPLORER_SCOPE ?? "local";
-const terminalSocket = process.env.EXPLORER_TERMINAL_SOCKET;
+import { loadPolicy, type Source } from "./hosted.js";
+
+const policyPath = process.env.EXPLORER_HOSTED_CONFIG;
+const local: Source = {
+  socket: process.env.EXPLORER_SOCKET ?? "",
+  scope: process.env.EXPLORER_SCOPE ?? "local",
+  terminalSocket: process.env.EXPLORER_TERMINAL_SOCKET,
+  recordings: process.env.EXPLORER_RECORDINGS_DIR,
+};
+if (!policyPath && !local.socket) throw Error("Set EXPLORER_SOCKET or EXPLORER_HOSTED_CONFIG");
 const port = Number(process.env.PORT ?? 4317);
-const host = "127.0.0.1:" + port;
-const origin = "http://" + host;
+const origin = policyPath ? loadPolicy(policyPath).origin : "http://127.0.0.1:" + port;
+const host = new URL(origin).host;
 const css = readFileSync(new URL("../src/style.css", import.meta.url));
 const playerAssets = new Map([
   [
@@ -71,7 +77,7 @@ createServer(async (req, res) => {
   if (
     req.headers.host !== host ||
     (req.headers.origin && req.headers.origin !== origin) ||
-    req.headers["sec-fetch-site"] === "cross-site"
+    (req.headers["sec-fetch-site"] === "cross-site" && !(policyPath && req.headers["sec-fetch-mode"] === "navigate"))
   ) {
     res.writeHead(403).end();
     return;
@@ -82,6 +88,22 @@ createServer(async (req, res) => {
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   try {
+    let source = local;
+    if (policyPath) {
+      const policy = loadPolicy(policyPath);
+      const grant = policy.origin === origin && await policy.authorize(req.headers.authorization);
+      if (!grant) {
+        res.writeHead(401, { "WWW-Authenticate": "Bearer" }).end();
+        return;
+      }
+      source = grant.source;
+      // Renew long reads through the gateway. Closing the response also cancels the daemon follow.
+      const remaining = Math.min(30000, grant.expires - Date.now());
+      if (remaining <= 0) { res.writeHead(401).end(); return; }
+      const lease = setTimeout(() => res.destroy(), remaining);
+      res.once("close", () => clearTimeout(lease));
+    }
+    const { socket, scope, terminalSocket } = source;
     const url = new URL(req.url ?? "/", origin);
     if (url.pathname === "/history.js") {
       res
@@ -163,7 +185,7 @@ createServer(async (req, res) => {
       const call = result.calls.find(call => String(call.id) === id);
       const selected = call && artifacts(call).find(item => item.sha256 === digest && item.name === name);
       if (!selected) throw new EngineError("not_found", "Artifact unavailable");
-      const directory = process.env.EXPLORER_RECORDINGS_DIR;
+      const directory = source.recordings;
       if (!directory) {
         res.writeHead(503).end(layout("Artifact", "The artifact directory is not configured."));
         return;
@@ -192,7 +214,7 @@ createServer(async (req, res) => {
       );
       if (!call) throw new EngineError("not_found", "Missing recording");
       const playback = await loadRecording(
-        process.env.EXPLORER_RECORDINGS_DIR,
+        source.recordings,
         run,
         call,
       );

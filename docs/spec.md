@@ -38,6 +38,8 @@ Requirement IDs refer to the [Explorer PRD](https://github.com/locusipse/product
 
 **Completed-run comparison (EX7).** From a final run, enter a second run ID to compare both recorded outcomes and elapsed times. Both reads use the configured scope. Show the recorded calls on each side with links to their activities. Activity and attempt IDs are local to their run. An older engine without effect records still supports outcome comparison.
 
+**Hosted reads (EX11).** A gateway authenticates the reviewer and forwards an access token intended for Explorer on every GET, including assets and reconnects. Explorer validates the token and uses the operator's subject-to-tenant and engine-scope mapping for every route. A CI link contains only the deployment URL and run or event identity. Each tenant has a separate engine socket. Hosted follow streams renew at least every 30 seconds or at token expiry, whichever comes first.
+
 **Measured model usage (EX10).** Headless session receipts can supply token counts and cost in USD. The call and activity logs display recorded values and group run totals by vendor. A filtered log totals the selected activity. Comparing two final runs displays the same measurements side by side. Partial coverage states how many calls supplied a measurement. Reused calls contribute no additional usage.
 
 **Retained artifacts (EX9).** A full, completed session receipt can publish artifact names, sizes and SHA-256 digests. The attempt log links each file to a download. Every download repeats the scoped effect read and verifies the file under the configured evidence directory. Expired or changed bytes get an unavailable page.
