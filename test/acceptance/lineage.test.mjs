@@ -93,7 +93,7 @@ test(
         assert.equal(href, "/runs/" + id);
         await Promise.all([
           page.waitForNavigation(),
-          page.click('#overview a[href="' + href + '"]'),
+          page.locator('#overview a[href="' + href + '"]').click(),
         ]);
         assert.equal(page.url(), origin + href);
         assert.equal(

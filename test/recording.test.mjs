@@ -108,6 +108,12 @@ test("Colours task casts require a matching Claude print receipt", async (t) => 
       /contains no terminal output/,
     );
   }
+  for (const [profile, mode] of [["codex-exec", "headless"], ["codex-interactive", "interactive"]]) {
+    const implementation = "docker-" + profile;
+    const codex = { ...call, implementation, output: { ...receipt, implementation, vendor:"codex", profile, mode }};
+    assert.match((await loadRecording(dir,"run",codex)).reason, /contains no terminal output/);
+    assert.match((await loadRecording(dir,"run",{...codex, output:{...codex.output,vendor:"claude"}})).reason, /file is unavailable/);
+  }
   for (const change of [
     { task: "T-002" },
     { recording: "other.cast" },

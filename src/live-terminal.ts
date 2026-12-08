@@ -29,6 +29,7 @@ async function follow(
         frame.state === "waiting" ? "Waiting for the first screen…" :
         "This terminal is no longer live.";
       if (frame.state === "unavailable") {
+        if (typeof frame.reason === "string") state.textContent += " " + frame.reason;
         if (typeof frame.replay === "string" && frame.replay.startsWith("/runs/")) {
           replay.href = frame.replay;
           replay.hidden = false;
