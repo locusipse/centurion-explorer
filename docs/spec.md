@@ -35,3 +35,5 @@ frame. When the terminal ends, it offers the recording if a receipt exists.
 Hosted authentication and completed-run comparisons are subsequent slices. Hosted access must bind each request and stream to an authenticated principal, including reconnects. A deployment URL identifies the Explorer instance that can resolve a run link.
 
 Requirement IDs refer to the [Explorer PRD](https://github.com/locusipse/products/blob/main/centurion-explorer/prd.md).
+
+**Completed-run comparison (EX7).** From a final run, enter a second run ID to compare both recorded outcomes and elapsed times. Both reads use the configured scope. Show the recorded calls on each side with links to their activities. Activity and attempt IDs are local to their run. An older engine without effect records still supports outcome comparison.

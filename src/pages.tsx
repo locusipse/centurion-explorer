@@ -21,6 +21,7 @@ export const statuses = [
   "cancelled",
   "nondeterministic",
 ];
+export const isFinal = (status: string) => ["completed", "failed", "cancelled", "nondeterministic"].includes(status);
 const runUrl = (id: string) => "/runs/" + encodeURIComponent(id);
 const label = (value: string) => value.replaceAll("_", " ");
 function Status({ value }: { value: string }) {
@@ -184,6 +185,11 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
         <a href={runUrl(run.id) + "/logs"}>Activity logs →</a>
         {liveTerminals && <a href={runUrl(run.id) + "/terminals"}>Live terminals →</a>}
       </p>
+      {isFinal(run.status) && <form action="/compare" className="tools">
+        <input type="hidden" name="left" value={run.id} />
+        <label>Compare with run ID <input required name="right" /></label>
+        <button>Compare runs</button>
+      </form>}
       <section id="overview">
         <Status value={run.status} />
         <PendingWork activities={activities} interactions={interactions} />
