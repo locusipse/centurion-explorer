@@ -173,11 +173,15 @@ createServer(async (req, res) => {
       const recording = recorded?.calls.find(
         (call) => call.attempt_id === attempt && receiptDigest(call),
       );
-      const replay = recording && `/runs/${encodeURIComponent(run)}/logs/recordings/${recording.id}`;
-      res.end(JSON.stringify({
-        state: "unavailable",
-        ...(replay ? { replay } : finished ? {} : { pending: true }),
-      }));
+      if (recording) {
+        const track = await loadRecording(source.recordings, run, recording);
+        const release = "cast" in track
+          ? { replay: `/runs/${encodeURIComponent(run)}/logs/recordings/${recording.id}` }
+          : { reason: track.reason };
+        res.end(JSON.stringify({ state: "unavailable", ...release }));
+      } else {
+        res.end(JSON.stringify({ state: "unavailable", ...(!finished ? { pending: true } : {}) }));
+      }
       return;
     }
     const channel = /^\/runs\/([^/]+)\/logs\/output\/([1-9]\d*)(\/rows)?$/.exec(url.pathname);

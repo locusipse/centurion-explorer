@@ -1,6 +1,6 @@
-# Local Explorer architecture
+# Explorer architecture
 
-A Node.js process binds to IPv4 loopback and serves React-rendered pages. A browser module subscribes to Server-Sent Events on the same origin. On startup the operator selects the engine Unix socket and principal scope. The HTTP handler checks the request host and origin before dispatch and permits GET requests.
+A Node.js process binds to IPv4 loopback and serves React-rendered pages. A browser module subscribes to Server-Sent Events on the same origin. For local browsing the operator selects the engine Unix socket and principal scope. In hosted mode a trusted HTTPS gateway supplies a signed access token. Explorer verifies it and uses the configured subject mapping to select a tenant socket and read scope. The HTTP handler checks the request host and origin before dispatch and permits GET requests.
 
 ## Run reads
 

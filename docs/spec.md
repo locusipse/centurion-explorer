@@ -14,7 +14,7 @@
 
 **Logs and disclosure.** Render payloads as inert text, escaped and collapsed by default. Honor upstream redaction and retention. Do not reconstruct omitted payloads, persist a second log archive or copy payloads into access logs. A recorded capability failure and a workflow event can refer to the same activity and carry different timestamps. Link them by activity ID and preserve event sequence as the authority for history. A process transcript, artifact download or live progress feed requires a source that explicitly publishes it.
 
-**Local terminal playback.** Each session call opens its own recording. Explorer repeats the scoped `run.effects` read on a direct link, checks the full-capture receipt and verifies the selected file against its digest. The local player exposes output and resizes. Metadata-only, pruned, unavailable and mismatched recordings have an explanatory state. The [local setup](../README.md#play-a-session-recording) describes how producers publish finalized casts.
+**Local terminal playback.** Each session call opens its own recording. Explorer repeats the scoped `run.effects` read on a direct link, checks the full-capture receipt and verifies the selected file against its digest. An ended terminal offers playback after Explorer verifies the recording bytes and finds terminal output. The local player exposes output and resizes. Metadata-only, pruned, unavailable and mismatched recordings have an explanatory state. The [local setup](../README.md#play-a-session-recording) describes how producers publish finalized casts.
 
 **Local live terminals (EX6).** Open an active terminal from its run or
 activity logs if a local feed is configured. Each read checks the owning
@@ -32,7 +32,7 @@ frame. When the terminal ends, it offers the recording if a receipt exists.
 4. Inspect an activity with a retry and an omitted capture. Keep the attempts distinguishable and show the recorded reason for missing data when available. A daemon lacking the effects operation still serves history.
 5. Exercise empty, offline, unauthorized and unknown-run cases. An HTML-looking payload renders as text. An arbitrary socket or scope in a browser request cannot change what the service reads.
 
-Hosted authentication and completed-run comparisons are subsequent slices. Hosted access must bind each request and stream to an authenticated principal, including reconnects. A deployment URL identifies the Explorer instance that can resolve a run link.
+Completed-run comparisons check access to both runs. In hosted mode, Explorer verifies the gateway identity and resolves its tenant and scope for each request and stream connection, including reconnects. A deployment URL identifies the Explorer instance that can resolve a run link.
 
 Requirement IDs refer to the [Explorer PRD](https://github.com/locusipse/products/blob/main/centurion-explorer/prd.md).
 

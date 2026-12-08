@@ -124,12 +124,18 @@ export function outputTrack(bytes: Buffer): Playback {
   }
 }
 
-// Names emitted by Centurion’s fixed Colours Claude print profile.
+// Only native Colours profiles publish task-named casts in a private run directory.
+const coloursProfiles = new Map([
+  ["docker-claude-print", ["claude", "headless", "claude-print"]],
+  ["docker-codex-exec", ["codex", "headless", "codex-exec"]],
+  ["docker-codex-interactive", ["codex", "interactive", "codex-interactive"]],
+]);
 function coloursCast(call: Effect) {
   const receipt = call.output;
+  const profile = coloursProfiles.get(call.implementation);
   if (
     call.capability !== "session.run" ||
-    call.implementation !== "docker-claude-print" ||
+    !profile ||
     !receipt ||
     typeof receipt !== "object"
   )
@@ -137,9 +143,9 @@ function coloursCast(call: Effect) {
   const fields = receipt as Record<string, unknown>;
   if (
     fields.implementation !== call.implementation ||
-    fields.profile !== "claude-print" ||
-    fields.vendor !== "claude" ||
-    fields.mode !== "headless" ||
+    fields.profile !== profile[2] ||
+    fields.vendor !== profile[0] ||
+    fields.mode !== profile[1] ||
     fields.fixture !== "colours-v1" ||
     typeof fields.recording_sha256 !== "string"
   )

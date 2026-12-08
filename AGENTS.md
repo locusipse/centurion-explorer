@@ -14,4 +14,4 @@ Explorer is a read-only web viewer. Consult the [project-standards](https://gith
 
 Before reporting done, run `npm test`, `git diff --check origin/main...HEAD` and check changed protocol claims against the engine contract.
 
-For changes to run browsing, also run the real-daemon Firefox acceptance test as described in the [README](README.md#browser-acceptance-test). For session playback changes also run `npm run test:playback` against the [recorded retry fixture](README.md#play-a-session-recording).
+For changes to run browsing, also run the real-daemon Firefox acceptance test as described in the [README](README.md#browser-acceptance-test). For live process output changes, run `npm run test:output` with the worker fixture described in the README. For session playback changes also run `npm run test:playback` against the [recorded retry fixture](README.md#play-a-session-recording).
