@@ -1,6 +1,6 @@
 import { availableOutputs, outputPage, readOutput } from "./output.js";
 import { artifacts, retainedBytes } from "./artifact.js";
-import { loadRecording, receiptDigest, sessionCall } from "./recording.js";
+import { captureReasons, loadRecording, receiptDigest, sessionCall } from "./recording.js";
 import { activityLogs, recordingPage, type Effect } from "./logs.js";
 import { streamHistory } from "./stream.js";
 import { createServer } from "node:http";
@@ -8,11 +8,36 @@ import { readFileSync } from "node:fs";
 import { query, EngineError, type Detail, type RunPage } from "./engine.js";
 import { layout, listing, detail, statuses, isFinal } from "./pages.js";
 import { listTerminals, readTerminal, terminalId } from "./terminal.js";
-import { terminalList, terminalPage } from "./terminal-view.js";
+import { endedTerminalPage, terminalList, terminalPage } from "./terminal-view.js";
 
 import { comparison } from "./compare.js";
 
 import { loadPolicy, type Source } from "./hosted.js";
+
+async function settledTerminal(
+  source: Source, run: string, attempt: string,
+) {
+  const { calls } = await query<{ calls: Effect[] }>(source.socket, source.scope, "run.effects", { run_id: run });
+  const call = calls.find((entry) =>
+    entry.attempt_id === attempt && sessionCall(entry) && entry.finished_at_ms !== undefined,
+  );
+  if (!call) return;
+  const receipt = call.output;
+  const outcome = receipt && typeof receipt === "object" && "outcome" in receipt &&
+    typeof receipt.outcome === "string" && /^[a-z_]{1,40}$/.test(receipt.outcome)
+      ? receipt.outcome.replaceAll("_", " ")
+      : call.state;
+  const track = receiptDigest(call) ? await loadRecording(source.recordings, run, call) : undefined;
+  return {
+    activity: call.activity_id,
+    outcome,
+    ...(!track
+      ? { reason: captureReasons[call.capture] ?? "No terminal recording was retained for this attempt." }
+      : "cast" in track
+        ? { replay: `/runs/${encodeURIComponent(run)}/logs/recordings/${call.id}` }
+        : { reason: track.reason }),
+  };
+}
 
 const policyPath = process.env.EXPLORER_HOSTED_CONFIG;
 const local: Source = {
@@ -135,12 +160,20 @@ createServer(async (req, res) => {
         return;
       }
       const selected = terminals?.find((terminal) => terminal.session_id === id);
+      const attempt = url.searchParams.get("attempt");
       if (!live[3]) {
-        if (!selected) throw new EngineError("not_found", "Terminal unavailable");
-        res.end(terminalPage(selected));
+        if (selected) {
+          if (attempt !== null && attempt !== selected.attempt_id) {
+            throw new EngineError("not_found", "Terminal unavailable");
+          }
+          res.end(terminalPage(selected));
+          return;
+        }
+        const settled = terminalId(attempt) ? await settledTerminal(source, run, attempt) : undefined;
+        if (!settled || !attempt) throw new EngineError("not_found", "Terminal unavailable");
+        res.end(endedTerminalPage(run, attempt, settled));
         return;
       }
-      const attempt = url.searchParams.get("attempt");
       const cursor = url.searchParams.get("after") ?? "0";
       if (!terminalId(attempt) || !/^\d+$/.test(cursor) ||
           !Number.isSafeInteger(Number(cursor)) ||
@@ -167,21 +200,12 @@ createServer(async (req, res) => {
           return;
         }
       }
-      const recorded = await query<{ calls: Effect[] }>(socket, scope, "run.effects", {
-        run_id: run,
-      }).catch(() => null);
-      const recording = recorded?.calls.find(
-        (call) => call.attempt_id === attempt && receiptDigest(call),
-      );
-      if (recording) {
-        const track = await loadRecording(source.recordings, run, recording);
-        const release = "cast" in track
-          ? { replay: `/runs/${encodeURIComponent(run)}/logs/recordings/${recording.id}` }
-          : { reason: track.reason };
-        res.end(JSON.stringify({ state: "unavailable", ...release }));
-      } else {
-        res.end(JSON.stringify({ state: "unavailable", ...(!finished ? { pending: true } : {}) }));
-      }
+      const settled = await settledTerminal(source, run, attempt);
+      res.end(JSON.stringify({
+        state: "unavailable",
+        ...settled,
+        ...(!settled && !finished ? { pending: true } : {}),
+      }));
       return;
     }
     const channel = /^\/runs\/([^/]+)\/logs\/output\/([1-9]\d*)(\/rows)?$/.exec(url.pathname);

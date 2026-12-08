@@ -21,7 +21,9 @@ activity logs if a local feed is configured. Each read checks the owning
 run and binds the session to its attempt. The pane follows screen revisions
 and renders the text at its native dimensions without forwarding input.
 When a screen is withheld or access is lost, Explorer clears the displayed
-frame. When the terminal ends, it offers the recording if a receipt exists.
+frame. The pane preserves the attempt in its URL. When the terminal ends,
+the pane and its reloaded page show the outcome from that attempt's scoped
+receipt. Playback requires a verified cast that contains terminal output.
 [Local setup](../README.md#watch-a-live-terminal)
 
 **Acceptance scenarios.**
