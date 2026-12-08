@@ -1,3 +1,4 @@
+import { Usage } from "./usage.js";
 import {
   receiptDigest,
   sessionCall,
@@ -79,6 +80,7 @@ function Call({ call }: { call: Effect }) {
           </>
         )}
       </dl>
+      <Usage calls={[call]} />
       {(["input", "output", "failure"] as const)
         .filter((key) => Object.hasOwn(call, key))
         .map((key) => (
@@ -185,6 +187,7 @@ export function activityLogs(
             </form>
             <a href={logs + (query.size ? "?" + query : "")}>Refresh logs</a>
           </div>
+          <Usage calls={calls} />
           {!calls.length && (
             <p>
               {activity
