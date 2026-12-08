@@ -1,3 +1,5 @@
+import { LayoutDashboard, History, Layers3, Workflow } from "lucide-react";
+import { Code } from "./code.js";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Detail, RunPage } from "./engine.js";
@@ -32,10 +34,10 @@ function Status({ value }: { value: string }) {
   );
 }
 function Json({ value }: { value: unknown }) {
-  return <pre>{JSON.stringify(value, null, 2)}</pre>;
+  return <Code source={JSON.stringify(value, null, 2) ?? ""} language="json" />;
 }
 
-export function layout(title: string, body: ReactNode) {
+export function layout(title: string, body: ReactNode, section: "overview" | "runs" | "bundles" = "runs") {
   return (
     "<!doctype html>" +
     renderToStaticMarkup(
@@ -47,18 +49,23 @@ export function layout(title: string, body: ReactNode) {
           <link rel="stylesheet" href="/style.css" />
         </head>
         <body>
-          <header>
-            <a href="/runs">
-              Centurion <strong>Explorer</strong>
-            </a>
-          </header>
-          <main>{body}</main>
+          <a className="skip-nav" href="#workspace">Skip to content</a>
+          <aside className="sidebar">
+            <a className="wordmark" href="/"><Workflow aria-hidden="true"/><span>Centurion <strong>Explorer</strong></span></a>
+            <nav aria-label="Main navigation">
+              {([{id:"overview", href:"/", name:"Dashboard", Icon:LayoutDashboard},
+                 {id:"runs", href:"/runs", name:"Run history", Icon:History},
+                 {id:"bundles", href:"/bundles", name:"Workflow bundles", Icon:Layers3}] as const).map(({id,href,name,Icon}) =>
+                <a key={id} href={href} aria-current={section === id ? "page" : undefined}><Icon size={18} aria-hidden="true"/>{name}</a>)}
+            </nav>
+          </aside>
+          <main id="workspace">{body}</main>
         </body>
       </html>,
     )
   );
 }
-export function listing(page: RunPage, status: string) {
+export function listing(page: RunPage, status: string, names?: Map<string,string>) {
   return layout(
     "Runs",
     <>
@@ -84,7 +91,21 @@ export function listing(page: RunPage, status: string) {
           <button>Open run</button>
         </form>
       </div>
-      {page.runs.length ? (
+      <RunTable runs={page.runs} names={names} />
+      {page.next && (
+        <p>
+          <a
+            href={"/runs?" + new URLSearchParams({ status, after: page.next })}
+          >
+            Older runs →
+          </a>
+        </p>
+      )}
+    </>,
+  );
+}
+export function RunTable({runs,names}: {runs: RunPage["runs"]; names?: Map<string,string>}) {
+ return runs.length ? (
         <div className="scroll">
           <table>
             <thead>
@@ -100,11 +121,11 @@ export function listing(page: RunPage, status: string) {
               </tr>
             </thead>
             <tbody>
-              {page.runs.map((r) => (
+              {runs.map((r) => (
                 <tr key={r.id}>
                   <td>
                     <a href={runUrl(r.id)}>
-                      {r.definition_id}
+                      {names?.get(r.definition_id) ?? r.definition_id}
                       <small>{r.id}</small>
                     </a>
                   </td>
@@ -120,18 +141,7 @@ export function listing(page: RunPage, status: string) {
         </div>
       ) : (
         <p>No runs on this page.</p>
-      )}
-      {page.next && (
-        <p>
-          <a
-            href={"/runs?" + new URLSearchParams({ status, after: page.next })}
-          >
-            Older runs →
-          </a>
-        </p>
-      )}
-    </>,
-  );
+      );
 }
 function PendingWork({
   activities,

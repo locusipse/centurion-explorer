@@ -4,6 +4,8 @@
 
 | Surface | Observable behavior |
 |---|---|
+| Home dashboard and navigation (EX14) | The home page summarizes the latest 50 runs for this scope and links to recent runs. Dashboard, Run history and Workflow bundles are reachable from every page. |
+| Bundle inspection (EX15) | List visible versions via `bundle.list`. Fetch the installed Lua entry or a named module via `bundle.get`. Show the input contract and persisted version metadata as JSON. Older daemons can serve catalog data independently of source inspection. |
 | Runs (`/runs`, EX1) | Newest first. Show run ID, definition ID, status, creation and update times. Offer all, live and exact-status filters. Page using the daemon’s opaque next cursor and reset it when the filter changes. Refresh the first page on demand. Exact-ID lookup opens a detail URL independently of the loaded page. |
 | Overview (`/runs/:id`, EX3) | Show recorded status, timestamps, structured input and result or error. Link to the parent and root when distinct. Explain waits using pending interactions and activity groups from `run.get`. Show worker availability only where the group supplies it. Keep approval prompts read-only. |
 | History (EX2, EX5) | Show sequence, timestamp, event type and activity or command key. Expand a row for its recorded payload and causation reference. Filter loaded history by event type or activity. Link to a specific sequence with a URL fragment. Loading a deep link reads history through its target or reports that the sequence is unavailable. |

@@ -1,3 +1,4 @@
+import { Code } from "./code.js";
 import { Usage } from "./usage.js";
 import { layout } from "./pages.js";
 import type { Run } from "./engine.js";
@@ -43,7 +44,7 @@ export function comparison(runs: Run[], effects: (Effect[] | null)[]) {
               <th>Result or error</th>
               {runs.map((r, i) => (
                 <td key={i}>
-                  <pre>{JSON.stringify(r.error ?? r.result, null, 2)}</pre>
+                  <Code source={JSON.stringify(r.error ?? r.result, null, 2) ?? ""} language="json" />
                 </td>
               ))}
             </tr>

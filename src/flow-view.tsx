@@ -1,3 +1,4 @@
+import { Code } from "./code.js";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -20,7 +21,7 @@ import {
 
 const mount = document.getElementById("workflow-flow")!;
 const runPath = location.pathname.replace(/\/flow$/, "");
-const pretty = (value: unknown) => <pre>{JSON.stringify(value, null, 2)}</pre>;
+const pretty = (value: unknown) => <Code source={JSON.stringify(value, null, 2) ?? ""} language="json" />;
 
 interface Call {
   capability: string;

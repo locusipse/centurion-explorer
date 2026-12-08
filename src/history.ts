@@ -1,3 +1,4 @@
+import { highlighted } from "./syntax.js";
 // Native EventSource keeps the last delivered sequence across network reconnects.
 interface Entry {
   sequence: number;
@@ -79,6 +80,13 @@ function add(e: Entry) {
     null,
     2,
   );
+  payload.className = "source-code";
+  row.addEventListener("toggle", () => {
+    if (!row.open || payload.dataset.highlighted) return;
+    payload.dataset.highlighted = "true";
+    const markup = highlighted(payload.textContent ?? "", "json");
+    if (markup !== undefined) payload.innerHTML = markup;
+  });
   row.append(summary);
   if (e.activity_id) {
     const logs = document.createElement("a");

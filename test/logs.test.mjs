@@ -35,7 +35,7 @@ test("shows each recorded attempt and preserves absent, null and redacted payloa
   assert.match(html, /Attempt 2/);
   assert.match(html, /Payload removed by retention policy/);
   assert.match(html, /href="#call-1"/);
-  assert.match(html, /<pre>null<\/pre>/);
+  assert.match(html.replace(/<[^>]+>/g, ""), /inputnull/);
   assert.doesNotMatch(html, /<h4>output|<script>hidden/);
 });
 test("distinguishes missing daemon support from an empty filtered result", () => {

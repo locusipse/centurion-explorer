@@ -6,6 +6,8 @@ A Node.js process binds to IPv4 loopback and serves React-rendered pages. A brow
 
 The [HTTP service](../src/server.ts) maps list, overview and logs routes to the engine's `run.list`, `run.get` and `run.effects` operations. Each read opens a socket, negotiates protocol 1, checks the advertised operations and uses length-prefixed JSON. The daemon checks run ownership. React renders captured JSON as text, including the upstream capture reason when available. The daemon owns the only durable copy of the records.
 
+The home dashboard reads the newest page from `run.list`. Optional catalog entries provide names for known definitions. The bundle browser reads one selected version from `bundle.get` and one frozen source per request. Both reads use the authenticated socket and scope. Lua and JSON are highlighted locally and large documents fall back to escaped plain text.
+
 ## Following history
 
 The [stream handler](../src/stream.ts) reads a run snapshot and follows its history. Each SSE event carries the committed sequence as its ID. Following a live run continues through waits. After a terminal workflow event, the next connection checks the final snapshot and drains remaining events. A lagging or interrupted connection reconnects with the last delivered sequence. Closing an HTTP stream cancels its socket read.

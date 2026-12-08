@@ -1,3 +1,5 @@
+import { dashboard } from "./dashboard.js";
+import { bundleList, bundlePage, catalog, definitionNames } from "./bundles.js";
 import { availableOutputs, outputPage, readOutput } from "./output.js";
 import { artifacts, retainedBytes } from "./artifact.js";
 import { captureReasons, loadRecording, receiptDigest, sessionCall } from "./recording.js";
@@ -139,7 +141,7 @@ createServer(async (req, res) => {
     if (url.pathname === "/history.js") {
       res
         .writeHead(200, { "Content-Type": "text/javascript" })
-        .end(readFileSync(new URL("./history.js", import.meta.url)));
+        .end(readFileSync(new URL("./history-ui.js", import.meta.url)));
       return;
     }
     const asset = playerAssets.get(url.pathname);
@@ -368,6 +370,22 @@ createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "text/css" }).end(css);
       return;
     }
+    if (url.pathname === "/bundles") {
+      res.end(bundleList(await catalog(socket, scope)));
+      return;
+    }
+    const bundle = /^\/bundles\/([^/]+)\/([1-9]\d*)$/.exec(url.pathname);
+    if (bundle && Number.isSafeInteger(Number(bundle[2]))) {
+      res.end(await bundlePage(socket, scope, decodeURIComponent(bundle[1]),Number(bundle[2]),url.searchParams.get("file") ?? "entry", url.searchParams.get("module")));
+      return;
+    }
+    if (url.pathname === "/" && !url.search) {
+      const [page,names] = await Promise.all([
+        query<RunPage>(socket,scope,"run.list",{status:"all",limit:50}), definitionNames(socket,scope)
+      ]);
+      res.end(dashboard(page,names));
+      return;
+    }
     if (url.pathname === "/" || url.pathname === "/runs") {
       const id = url.searchParams.get("id")?.trim();
       if (id) {
@@ -385,7 +403,7 @@ createServer(async (req, res) => {
         limit: 50,
         ...(after ? { after } : {}),
       });
-      res.end(listing(page, status));
+      res.end(listing(page, status, await definitionNames(socket,scope)));
       return;
     }
     if (url.pathname === "/compare") {
