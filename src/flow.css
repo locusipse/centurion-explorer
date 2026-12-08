@@ -123,3 +123,7 @@
     border-top: 1px solid #bccbc1;
   }
 }
+
+.stage-document { border: 1px solid #cbd9cf; border-radius: .4rem; margin: .55rem 0; padding: .55rem; }
+.stage-document summary { font-weight: 650; cursor: pointer; }
+.stage-document .digest { font-family: monospace; font-size: .72rem; margin-top: .4rem; }
