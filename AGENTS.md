@@ -9,6 +9,7 @@ Explorer is a read-only web viewer. Consult the [project-standards](https://gith
 | Requirements and handoffs | [Product documents](https://github.com/locusipse/products/tree/main/centurion-explorer) and [inbox](https://github.com/locusipse/products/tree/main/centurion-explorer/inbox) |
 | Features, protocol use and acceptance scenarios | [Feature specification](docs/spec.md) |
 | Run the fan-out graph demo and reproduce the approval sequence | [Release rehearsal](examples/release-rehearsal/README.md) |
+| A run's recorded workspace snapshots (EX19) | [Feature specification](docs/spec.md) and [architecture](docs/architecture.md#run-workspace) |
 | Dashboard, historical runs and bundle inspection | [Local setup](README.md#run-locally) and [feature specification](docs/spec.md) |
 | Local service, browser and daemon connections | [Architecture](docs/architecture.md) |
 | Configure, run and compare local evals | [Local Workbench evals](README.md#run-local-workbench-evals) |
@@ -17,4 +18,4 @@ Explorer is a read-only web viewer. Consult the [project-standards](https://gith
 
 Before reporting done, run `npm test`, `git diff --check origin/main...HEAD` and check changed protocol claims against the engine contract.
 
-For changes to run browsing, also run the real-daemon Firefox acceptance test as described in the [README](README.md#browser-acceptance-test). For live process output changes, run `npm run test:output` with the worker fixture described in the README. For session playback changes also run `npm run test:playback` against the [recorded retry fixture](README.md#play-a-session-recording).
+For changes to run browsing, also run the real-daemon Firefox acceptance test as described in the [README](README.md#browser-acceptance-test). For changes to the workspace view, also run `npm run test:workspace` as described in the [README](README.md#inspect-a-runs-workspace). For live process output changes, run `npm run test:output` with the worker fixture described in the README. For session playback changes also run `npm run test:playback` against the [recorded retry fixture](README.md#play-a-session-recording).

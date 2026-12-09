@@ -8,6 +8,10 @@ The [HTTP service](../src/server.ts) maps list, overview and logs routes to the 
 
 The home dashboard reads the newest page from `run.list`. Optional catalog entries provide names for known definitions. The bundle browser reads one selected version from `bundle.get` and one frozen source per request. Both reads use the authenticated socket and scope. Lua and JSON are highlighted locally and large documents fall back to escaped plain text.
 
+## Run workspace
+
+`GET /runs/:id/workspace` ([server](../src/server.ts), [reads](../src/workspace-data.ts), [page](../src/workspace.tsx)) checks the run with `run.get`, finds its tree and reads `run.effects` for each member. The daemon has no filter by root, so Explorer reads `run.list` pages newest first until it passes the root run, with a fixed bound, and keeps runs with the same `root_run_id`. Calls of capability `workspace.changes` (version 1) become entries. A snapshot is validated against the capability's bounds from [Centurion ADR-0089](https://github.com/locusipse/centurion/blob/main/docs/adr/0089-gates-steering-and-the-workspace-snapshot.md) and an output outside them is not shown. The optional `run` and `call` query parameters select one entry and are matched against what was read, never used as a path or an operation argument. A daemon without `run.effects` gets an explanation. The route is a GET and Explorer adds no write route for it or for gates: the eval launch stays its only write.
+
 ## Following history
 
 The [stream handler](../src/stream.ts) reads a run snapshot and follows its history. Each SSE event carries the committed sequence as its ID. Following a live run continues through waits. After a terminal workflow event, the next connection checks the final snapshot and drains remaining events. A lagging or interrupted connection reconnects with the last delivered sequence. Closing an HTTP stream cancels its socket read.

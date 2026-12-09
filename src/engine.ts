@@ -116,3 +116,25 @@ export async function query<T>(
   }
   throw new Error("Daemon disconnected");
 }
+
+/** One file of a recorded workspace snapshot (centurion.workspace@1, Centurion ADR-0089). */
+export interface SnapshotFile {
+  path: string;
+  /** `A`, `M`, `D`, `T`, or `?` for an untracked file that is not ignored. */
+  status: string;
+  added: number;
+  removed: number;
+  path_truncated?: boolean;
+}
+/** The output of a successful `workspace.changes` call. All text came from an agent's files: treat it as untrusted. */
+export interface Snapshot {
+  base_commit: string;
+  head: string;
+  files: SnapshotFile[];
+  diff: string;
+  truncated: boolean;
+}
+/** The output of a `workspace.changes` call that read nothing: `no_worktree` or `git_failed`. */
+export interface SnapshotError {
+  error: string;
+}

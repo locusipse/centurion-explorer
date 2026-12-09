@@ -200,7 +200,8 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
       <p className="run-links">
         {bundle && <a href={bundle.href}>View bundle source →</a>}
         <a href={runUrl(run.id) + "/flow"}>Workflow graph →</a>{" "}
-        <a href={runUrl(run.id) + "/logs"}>Activity logs →</a>
+        <a href={runUrl(run.id) + "/logs"}>Activity logs →</a>{" "}
+        <a href={runUrl(run.id) + "/workspace"}>Workspace →</a>
         {liveTerminals && <a href={runUrl(run.id) + "/terminals"}>Live terminals →</a>}
       </p>
       {isFinal(run.status) && <form action="/compare" className="tools">

@@ -15,6 +15,8 @@ import { listTerminals, readTerminal, terminalId } from "./terminal.js";
 import { endedTerminalPage, terminalList, terminalPage } from "./terminal-view.js";
 
 import { comparison } from "./compare.js";
+import { collect } from "./workspace-data.js";
+import { select, workspacePage } from "./workspace.js";
 
 import { loadPolicy, type Source } from "./hosted.js";
 
@@ -329,6 +331,19 @@ createServer(async (req, res) => {
         // An older daemon rejects the operation before it can check the run.
         await query<Detail>(socket, scope, "run.get", { run_id: runId });
         res.end(activityLogs(runId, activity, null, event));
+      }
+      return;
+    }
+    const workspace = /^\/runs\/([^/]+)\/workspace$/.exec(url.pathname);
+    if (workspace) {
+      const { run } = await query<Detail>(socket, scope, "run.get", { run_id: decodeURIComponent(workspace[1]) });
+      try {
+        const view = await collect(source, run);
+        res.end(workspacePage(view, select(view.entries, url.searchParams.get("run"), url.searchParams.get("call"))));
+      } catch (error) {
+        if (!(error instanceof EngineError && error.code === "unsupported")) throw error;
+        // An older daemon rejects the operation before it can check the run.
+        res.end(workspacePage({ run: run.id, root: run.root_run_id, runs: 1, incomplete: false, entries: [] }, undefined, true));
       }
       return;
     }

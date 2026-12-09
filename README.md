@@ -4,7 +4,7 @@ A read-only web viewer for workflow authors and operators investigating Centurio
 
 Product direction lives in the [Explorer product documents](https://github.com/locusipse/products/tree/main/centurion-explorer).
 
-The [feature specification](docs/spec.md) covers run discovery, live history and per-attempt logs.
+The [feature specification](docs/spec.md) covers run discovery, live history, per-attempt logs and a run's recorded workspace snapshots.
 
 [Watch a workflow run in Explorer (37-second video)](https://github.com/locusipse/centurion-explorer/pull/15). Follow a Lua workflow from the terminal into the run viewer, see it wait for approval, then watch its history update after the author approves it from the CLI.
 
@@ -58,6 +58,10 @@ To compare both viewers against one live approval workflow, set
 `CENTURION_WORKFLOW` to the Centurion executable that provides `run watch`,
 set `FIREFOX_BIN` as above and run `npm run test:parity`. The test checks
 the wait reason, event sequence and recorded result in both clients.
+
+## Inspect a run's workspace
+
+A run's page links to its workspace: the changed files and diff that its `workspace.changes` calls recorded (`wf.changes` in the Centurion workflow library), read from the effect log and never from disk. To check it against a real run, set `CENTURION_BIN` to a Centurion executable that has the `workspace.changes` capability, `CENTURION_FAKE_CLAUDE` to Centurion's `src/host/testdata/fake-claude`, `CENTURION_WORKSPACE_BUNDLE` to its `src/host/testdata/bundles/workflow-changes` directory and `FIREFOX_BIN` as above, then run `npm run test:workspace`. The test makes a repository, runs the bundle against the fake claude and browses the two snapshots it records. No live model runs.
 
 ## Play a session recording
 
