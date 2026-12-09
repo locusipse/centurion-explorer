@@ -13,7 +13,7 @@ Explorer is a read-only web viewer. Consult the [project-standards](https://gith
 | Local service, browser and daemon connections | [Architecture](docs/architecture.md) |
 | Configure, run and compare local evals | [Local Workbench evals](README.md#run-local-workbench-evals) |
 | Architecture decisions and upstream contracts | [Decision references](docs/adr/README.md) |
-| Upstream read operations | [Engine protocol](https://github.com/locusipse/centurion-engine/blob/master/docs/protocol.md) |
+| Upstream read operations | [Engine protocol](https://github.com/locusipse/centurion-engine/blob/main/docs/protocol.md) |
 | Branches, commits and pull requests | [Git rules](https://github.com/locusipse/project-standards/blob/main/general/git.md) |
 
 Before reporting done, run `npm test`, `git diff --check origin/main...HEAD` and check changed protocol claims against the engine contract.
