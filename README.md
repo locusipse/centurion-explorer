@@ -4,7 +4,7 @@ A read-only web viewer for workflow authors and operators investigating Centurio
 
 Product direction lives in the [Explorer product documents](https://github.com/locusipse/products/tree/main/centurion-explorer).
 
-The [feature specification](docs/spec.md) covers run discovery, live history, per-attempt logs and a run's recorded workspace snapshots.
+The [feature specification](docs/spec.md) covers run discovery, live history, per-attempt logs, a run's recorded workspace snapshots and its pending gates.
 
 [Watch a workflow run in Explorer (37-second video)](https://github.com/locusipse/centurion-explorer/pull/15). Follow a Lua workflow from the terminal into the run viewer, see it wait for approval, then watch its history update after the author approves it from the CLI.
 
@@ -43,6 +43,8 @@ Open **Activity logs** from a run to inspect its recorded capability calls, grou
 Expand a history event that records an activity ID and choose **View activity logs** to inspect that activity’s calls. **Back to event** returns to the same expanded event.
 
 The run overview shows pending approval prompts and activity types awaiting a worker. As the run progresses, the overview refreshes alongside its history.
+
+A pending Centurion gate (a `question` whose prompt is `[gate <name>] <summary>`) shows its name, run and summary, with the `centurion gate approve`, `centurion gate reject` and `centurion steer` commands that answer it, carrying the interaction id. This covers every unfinished run in the tree, and the stage panel of the workflow graph. Explorer only shows them: answer from a terminal. Writing from Explorer is the next step ([specification](docs/spec.md)).
 
 ## Browser acceptance test
 

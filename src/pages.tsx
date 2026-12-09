@@ -3,6 +3,14 @@ import { Code } from "./code.js";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Detail, RunPage } from "./engine.js";
+import { GateCard } from "./gate-card.js";
+import { parseGate, type Pending } from "./gates.js";
+
+/** A pending interaction of another run in the opened run's tree. */
+export interface TreeInteraction {
+  run: string;
+  item: Pending;
+}
 
 export const statuses = [
   "all",
@@ -150,24 +158,36 @@ export function RunTable({runs,names}: {runs: RunPage["runs"]; names?: Map<strin
       );
 }
 function PendingWork({
+  run,
+  root,
   activities,
   interactions,
-}: Pick<Detail, "activities" | "interactions">) {
-  if (!activities.length && !interactions.length) return null;
+  tree,
+}: Pick<Detail, "activities" | "interactions"> & { run: string; root: string; tree: TreeInteraction[] }) {
+  const others = tree.filter((entry) => parseGate(entry.item));
+  if (!activities.length && !interactions.length && !others.length) return null;
   return (
     <section className="pending-work" aria-label="Pending work">
-      {interactions.map((item) => (
-        <div key={item.id}>
-          <h2>
-            {item.type === "approval"
-              ? "Awaiting approval"
-              : item.type === "choice"
-                ? "Awaiting a choice"
-                : "Awaiting a response"}
-          </h2>
-          <p>{item.prompt}</p>
-          {item.expires_at && <small>Expires {item.expires_at}</small>}
-        </div>
+      {interactions.map((item) => {
+        const gate = parseGate(item);
+        return gate ? (
+          <GateCard key={item.id} gate={gate} id={item.id} run={run} root={root} expires={item.expires_at} />
+        ) : (
+          <div key={item.id}>
+            <h2>
+              {item.type === "approval"
+                ? "Awaiting approval"
+                : item.type === "choice"
+                  ? "Awaiting a choice"
+                  : "Awaiting a response"}
+            </h2>
+            <p>{item.prompt}</p>
+            {item.expires_at && <small>Expires {item.expires_at}</small>}
+          </div>
+        );
+      })}
+      {others.map(({ run: member, item }) => (
+        <GateCard key={member + "/" + item.id} gate={parseGate(item)!} id={item.id} run={member} root={root} expires={item.expires_at} />
       ))}
       {activities.map((group, i) => (
         <div key={i}>
@@ -190,7 +210,7 @@ function PendingWork({
     </section>
   );
 }
-export function detail({ run, activities, interactions }: Detail, liveTerminals = false, bundle?: { label: string; href: string }) {
+export function detail({ run, activities, interactions }: Detail, liveTerminals = false, bundle?: { label: string; href: string }, tree: TreeInteraction[] = []) {
   return layout(
     run.id,
     <>
@@ -211,7 +231,7 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
       </form>}
       <section id="overview">
         <Status value={run.status} />
-        <PendingWork activities={activities} interactions={interactions} />
+        <PendingWork run={run.id} root={run.root_run_id} activities={activities} interactions={interactions} tree={tree} />
         <dl>
           {bundle && <><dt>Definition ID</dt><dd>{run.definition_id}</dd></>}
           <dt>Created</dt>
@@ -280,7 +300,7 @@ export function flowPage({run}: Detail) {
     <a href={runUrl(run.id)}>← Run overview</a>
     <h1>Workflow graph</h1><p className="mono">{run.id}</p>
     <link rel="stylesheet" href="/flow-ui.css" />
-    <div id="workflow-flow" data-input={JSON.stringify(run.input)} />
+    <div id="workflow-flow" data-input={JSON.stringify(run.input)} data-root={run.root_run_id} />
     <script type="module" src="/flow-ui.js" />
   </>);
 }

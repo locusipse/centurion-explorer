@@ -1,6 +1,8 @@
 import { originStage, receipt } from "./documents.js";
 import { StageDocument } from "./stage-documents.js";
 import { Code } from "./code.js";
+import { GateCard } from "./gate-card.js";
+import { parseGate, type Pending } from "./gates.js";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -23,6 +25,7 @@ import {
 
 const mount = document.getElementById("workflow-flow")!;
 const runPath = location.pathname.replace(/\/flow$/, "");
+const runId = decodeURIComponent(runPath.split("/").at(-1) ?? "");
 const pretty = (value: unknown) => <Code source={JSON.stringify(value, null, 2) ?? ""} language="json" />;
 
 interface Call {
@@ -93,7 +96,9 @@ function Inspector({ stage, stages, select, close }: {
     stage.input === undefined && stage.first.type === "workflow.started"
       ? runInput
       : stage.input;
-  const [prompt, setPrompt] = useState<string>();
+  const [pending, setPending] = useState<Pending>();
+  const prompt = pending?.prompt;
+  const gate = pending && parseGate(pending);
   const interaction = stage.first.payload?.interaction_id;
   useEffect(() => {
     if (!interaction) return;
@@ -101,9 +106,9 @@ function Inspector({ stage, stages, select, close }: {
     fetch(runPath + "/flow/interactions", { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) return;
-        const items: { id: string; prompt: string }[] = await res.json();
+        const items: Pending[] = await res.json();
         if (!controller.signal.aborted)
-          setPrompt(items.find((i) => i.id === interaction)?.prompt);
+          setPending(items.find((i) => i.id === interaction));
       })
       .catch(() => {});
     return () => controller.abort();
@@ -125,10 +130,13 @@ function Inspector({ stage, stages, select, close }: {
             origin={kind === "inputs" ? originStage(doc,stage,stages,runInput) : undefined}/>)}
         </section>)}
       </section>}
-      {(!retained || input !== undefined) && <><h3>Input</h3>
+      {pending && gate && (
+        <GateCard gate={gate} id={pending.id} run={runId} root={mount.dataset.root ?? runId} expires={pending.expires_at} />
+      )}
+      {(!retained || input !== undefined) && !(gate && input === undefined) && <><h3>Input</h3>
       {input !== undefined ? (
         pretty(input)
-      ) : prompt ? (
+      ) : prompt && !gate ? (
         <p>{prompt}</p>
       ) : (
         <p>No stage input in the recorded events.</p>

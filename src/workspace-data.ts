@@ -86,9 +86,14 @@ export function entryOf(run: string, call: Effect): Entry {
 }
 
 /** The ids of the run tree, root first. The daemon has no tree filter, so this reads the run list newest first. */
-export async function treeRuns(source: Source, run: Run): Promise<{ ids: string[]; incomplete: boolean }> {
+export async function treeRuns(
+  source: Source,
+  run: Run,
+): Promise<{ ids: string[]; incomplete: boolean; statuses: Map<string, string> }> {
   const root = run.root_run_id;
   const ids = new Set<string>([root, run.id]);
+  // What the run list says of each member; the opened run is known better than the list.
+  const statuses = new Map<string, string>([[run.id, run.status]]);
   let after: string | undefined;
   for (let page = 0; page < maxPages; page++) {
     const result = await query<RunPage>(source.socket, source.scope, "run.list", {
@@ -98,14 +103,17 @@ export async function treeRuns(source: Source, run: Run): Promise<{ ids: string[
     });
     let seenRoot = false;
     for (const member of result.runs) {
-      if (member.root_run_id === root) ids.add(member.id);
+      if (member.root_run_id === root) {
+        ids.add(member.id);
+        if (!statuses.has(member.id)) statuses.set(member.id, member.status);
+      }
       if (member.id === root) seenRoot = true;
     }
     // A run is created after its parent, so nothing older than the root belongs to the tree.
-    if (seenRoot || !result.next) return { ids: [...ids], incomplete: false };
+    if (seenRoot || !result.next) return { ids: [...ids], incomplete: false, statuses };
     after = result.next;
   }
-  return { ids: [...ids], incomplete: true };
+  return { ids: [...ids], incomplete: true, statuses };
 }
 
 /** Collects every recorded workspace snapshot of a run's tree, oldest first. */

@@ -16,6 +16,7 @@ import { endedTerminalPage, terminalList, terminalPage } from "./terminal-view.j
 
 import { comparison } from "./compare.js";
 import { collect } from "./workspace-data.js";
+import { treeInteractions } from "./gates-data.js";
 import { select, workspacePage } from "./workspace.js";
 
 import { loadPolicy, type Source } from "./hosted.js";
@@ -477,10 +478,12 @@ createServer(async (req, res) => {
     });
     const bundles = await catalog(socket, scope).catch(() => null);
     const runBundle = bundles?.find(b => b.definition_id === data.run.definition_id);
+    // Gates may wait in another run of the tree; a tree that cannot be read must not hide this run.
+    const tree = await treeInteractions(source, data.run).catch(() => []);
     res.end(detail(data, Boolean(terminalSocket), runBundle && {
       label: runBundle.name + " @" + runBundle.version,
       href: bundleUrl(runBundle),
-    }));
+    }, tree));
   } catch (error) {
     const code = error instanceof EngineError ? error.code : "unavailable";
     const [status, message] =

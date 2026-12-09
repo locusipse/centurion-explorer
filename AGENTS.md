@@ -10,6 +10,7 @@ Explorer is a read-only web viewer. Consult the [project-standards](https://gith
 | Features, protocol use and acceptance scenarios | [Feature specification](docs/spec.md) |
 | Run the fan-out graph demo and reproduce the approval sequence | [Release rehearsal](examples/release-rehearsal/README.md) |
 | A run's recorded workspace snapshots (EX19) | [Feature specification](docs/spec.md) and [architecture](docs/architecture.md#run-workspace) |
+| Pending gates and the commands that answer them (EX21 read side) | [Feature specification](docs/spec.md) and [architecture](docs/architecture.md#pending-gates) |
 | Dashboard, historical runs and bundle inspection | [Local setup](README.md#run-locally) and [feature specification](docs/spec.md) |
 | Local service, browser and daemon connections | [Architecture](docs/architecture.md) |
 | Configure, run and compare local evals | [Local Workbench evals](README.md#run-local-workbench-evals) |

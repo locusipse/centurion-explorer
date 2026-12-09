@@ -547,3 +547,8 @@ main {
 .workspace-diff .diff-del { background: #fbe5e2; }
 .workspace-diff .diff-hunk { color: #4a5a8a; }
 .workspace-diff .diff-head { font-weight: bold; }
+.gate { border-left: 3px solid #b58900; padding-left: .75rem; }
+.gate-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gate-commands { list-style: none; padding: 0; }
+.gate-commands pre { margin: .25rem 0 .75rem; overflow-x: auto; }
+.gate-commands code { user-select: all; }
