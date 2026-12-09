@@ -10,7 +10,7 @@ centurion-workflow --database "$DEMO_DB" bundle install examples/release-rehears
 centurion-workflow --database "$DEMO_DB" serve
 ```
 
-From the same directory in a second terminal, start the parent. Point Explorer at the absolute database path with `.sock` appended, as in the [local setup](../../README.md#run-locally).
+From the same directory in a second terminal, start the parent. Point Explorer at the absolute database path with `.sock` appended, as in the [local setup](../../docs/guides/run-locally.md).
 
 ```sh
 export DEMO_DB="$PWD/rehearsal.db"

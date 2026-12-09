@@ -19,7 +19,7 @@
 
 **Logs and disclosure.** Render payloads as inert text, escaped and collapsed by default. Honor upstream redaction and retention. Do not reconstruct omitted payloads, persist a second log archive or copy payloads into access logs. A recorded capability failure and a workflow event can refer to the same activity and carry different timestamps. Link them by activity ID and preserve event sequence as the authority for history. A process transcript, artifact download or live progress feed requires a source that explicitly publishes it.
 
-**Local terminal playback.** Each session call opens its own recording. Explorer repeats the scoped `run.effects` read on a direct link, checks the full-capture receipt and verifies the selected file against its digest. An ended terminal offers playback after Explorer verifies the recording bytes and finds terminal output. The local player exposes output and resizes. Metadata-only, pruned, unavailable and mismatched recordings have an explanatory state. The [local setup](../README.md#play-a-session-recording) describes how producers publish finalized casts.
+**Local terminal playback.** Each session call opens its own recording. Explorer repeats the scoped `run.effects` read on a direct link, checks the full-capture receipt and verifies the selected file against its digest. An ended terminal offers playback after Explorer verifies the recording bytes and finds terminal output. The local player exposes output and resizes. Metadata-only, pruned, unavailable and mismatched recordings have an explanatory state. The [local setup](guides/session-recordings.md) describes how producers publish finalized casts.
 
 **Local live terminals (EX6).** Open an active terminal from its run or
 activity logs if a local feed is configured. Each read checks the owning
@@ -29,7 +29,7 @@ When a screen is withheld or access is lost, Explorer clears the displayed
 frame. The pane preserves the attempt in its URL. When the terminal ends,
 the pane and its reloaded page show the outcome from that attempt's scoped
 receipt. Playback requires a verified cast that contains terminal output.
-[Local setup](../README.md#watch-a-live-terminal)
+[Local setup](guides/live-terminals.md)
 
 **Acceptance scenarios.**
 
@@ -73,7 +73,7 @@ has the run.
 Explorer delegates eval storage and commands to Workbench. The opt-in
 local route requires a same-origin form submission to write a revision
 or run. Hosted operation and the ordinary Centurion browsing routes
-retain their existing transport. [Local setup](../README.md#run-local-workbench-evals)
+retain their existing transport. [Local setup](guides/workbench-evals.md)
 
 The same local workspace can review and start a registered live eval.
 Review shows the selected profile, both submission digests, the cost
