@@ -1,6 +1,6 @@
 # Centurion Explorer feature specification
 
-**First local release (0.1.0).** Explorer packages a TypeScript Node.js service and a React UI as one local process. Node serves the app on loopback and connects to one configured engine Unix socket with a server-configured scope. Browser requests select a run, never a socket, upstream address or principal. Validate the HTTP host and origin for local access. Expose only the read operations below. The daemon remains the source of record. See the [engine wire contract](https://github.com/locusipse/centurion-engine/blob/master/docs/protocol.md).
+**First local release (0.1.0).** Explorer packages a TypeScript Node.js service and a React UI as one local process. Node serves the app on loopback and connects to one configured engine Unix socket with a server-configured scope. Browser requests select a run, never a socket, upstream address or principal. Validate the HTTP host and origin for local access. Expose only the read operations below. The daemon remains the source of record. See the [engine wire contract](https://github.com/locusipse/centurion-engine/blob/main/docs/protocol.md).
 
 | Surface | Observable behavior |
 |---|---|
@@ -32,7 +32,7 @@ Creating annotations from the browser needs, in order: (1) a write path for a ru
 
 Answering from the browser needs, in order: (1) a write operation. `interaction.answer` exists in the engine daemon and settles an interaction by id, but steering needs `run.signal`, which does not exist and needs an engine ADR first (the owner's call; ADR-0089 steers in-process until then). (2) An actor. Centurion's R75 action grants are unmet and `by` is a copy, not an authority, until `centuriond` stamps actors; how a person's identity in Explorer (the daemon's principals locally, the gateway's identities when hosted) maps to an actor and its grants is an open question for Centurion. (3) The protections of the eval launch form, reused and not reinvented: the host and origin checks on every request, an exact `Origin` match for a POST, the content security policy's `form-action 'self'`, an opt-in that exists only in local mode (not hosted), one POST route while every other route stays GET-only (405), and a form that names exactly what is being confirmed, here the interaction id and its run. The daemon's `interaction.answer` takes a request key, so a repeat of the same answer is idempotent, and it refuses an interaction of a run the principal does not own. Until then Explorer adds no write route for gates; the eval launch stays its only write.
 
-**Local terminal playback.** Each session call opens its own recording. Explorer repeats the scoped `run.effects` read on a direct link, checks the full-capture receipt and verifies the selected file against its digest. An ended terminal offers playback after Explorer verifies the recording bytes and finds terminal output. The local player exposes output and resizes. Metadata-only, pruned, unavailable and mismatched recordings have an explanatory state. The [local setup](../README.md#play-a-session-recording) describes how producers publish finalized casts.
+**Local terminal playback.** Each session call opens its own recording. Explorer repeats the scoped `run.effects` read on a direct link, checks the full-capture receipt and verifies the selected file against its digest. An ended terminal offers playback after Explorer verifies the recording bytes and finds terminal output. The local player exposes output and resizes. Metadata-only, pruned, unavailable and mismatched recordings have an explanatory state. The [local setup](guides/session-recordings.md) describes how producers publish finalized casts.
 
 **Local live terminals (EX6).** Open an active terminal from its run or
 activity logs if a local feed is configured. Each read checks the owning
@@ -42,7 +42,7 @@ When a screen is withheld or access is lost, Explorer clears the displayed
 frame. The pane preserves the attempt in its URL. When the terminal ends,
 the pane and its reloaded page show the outcome from that attempt's scoped
 receipt. Playback requires a verified cast that contains terminal output.
-[Local setup](../README.md#watch-a-live-terminal)
+[Local setup](guides/live-terminals.md)
 
 **Acceptance scenarios.**
 
@@ -86,7 +86,7 @@ has the run.
 Explorer delegates eval storage and commands to Workbench. The opt-in
 local route requires a same-origin form submission to write a revision
 or run. Hosted operation and the ordinary Centurion browsing routes
-retain their existing transport. [Local setup](../README.md#run-local-workbench-evals)
+retain their existing transport. [Local setup](guides/workbench-evals.md)
 
 The same local workspace can review and start a registered live eval.
 Review shows the selected profile, both submission digests, the cost
