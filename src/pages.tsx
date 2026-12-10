@@ -4,13 +4,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Detail, RunPage } from "./engine.js";
 import { GateCard } from "./gate-card.js";
-import { parseGate, type Pending } from "./gates.js";
-
-/** A pending interaction of another run in the opened run's tree. */
-export interface TreeInteraction {
-  run: string;
-  item: Pending;
-}
+import type { GatesView } from "./gates.js";
 
 export const statuses = [
   "all",
@@ -162,16 +156,20 @@ function PendingWork({
   root,
   activities,
   interactions,
-  tree,
-}: Pick<Detail, "activities" | "interactions"> & { run: string; root: string; tree: TreeInteraction[] }) {
-  const others = tree.filter((entry) => parseGate(entry.item));
-  if (!activities.length && !interactions.length && !others.length) return null;
+  gates,
+}: Pick<Detail, "activities" | "interactions"> & { run: string; root: string; gates: GatesView }) {
+  const views = gates.state === "ok" ? gates.views : [];
+  // A question of this run that waits on a recorded gate is that gate's card; every other question renders as it always did.
+  const own = new Map(views.filter((v) => v.interaction && v.gate.run_id === run).map((v) => [v.interaction!.id, v]));
+  const others = views.filter((v) => !(v.interaction && v.gate.run_id === run && own.has(v.interaction.id)));
+  const failed = gates.state === "error";
+  if (!activities.length && !interactions.length && !others.length && !failed) return null;
   return (
     <section className="pending-work" aria-label="Pending work">
       {interactions.map((item) => {
-        const gate = parseGate(item);
-        return gate ? (
-          <GateCard key={item.id} gate={gate} id={item.id} run={run} root={root} expires={item.expires_at} />
+        const view = own.get(item.id);
+        return view ? (
+          <GateCard key={item.id} gate={view.gate} interaction={item} root={root} />
         ) : (
           <div key={item.id}>
             <h2>
@@ -186,9 +184,10 @@ function PendingWork({
           </div>
         );
       })}
-      {others.map(({ run: member, item }) => (
-        <GateCard key={member + "/" + item.id} gate={parseGate(item)!} id={item.id} run={member} root={root} expires={item.expires_at} />
+      {others.map(({ gate, interaction }) => (
+        <GateCard key={gate.run_id + "/" + gate.key} gate={gate} interaction={interaction} root={root} />
       ))}
+      {gates.state === "error" && <p className="gate-error">Gates could not be read from Centurion's store: {gates.message}</p>}
       {activities.map((group, i) => (
         <div key={i}>
           <h2>
@@ -210,7 +209,7 @@ function PendingWork({
     </section>
   );
 }
-export function detail({ run, activities, interactions }: Detail, liveTerminals = false, bundle?: { label: string; href: string }, tree: TreeInteraction[] = []) {
+export function detail({ run, activities, interactions }: Detail, liveTerminals = false, bundle?: { label: string; href: string }, gates: GatesView = { state: "unconfigured" }) {
   return layout(
     run.id,
     <>
@@ -231,7 +230,7 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
       </form>}
       <section id="overview">
         <Status value={run.status} />
-        <PendingWork run={run.id} root={run.root_run_id} activities={activities} interactions={interactions} tree={tree} />
+        <PendingWork run={run.id} root={run.root_run_id} activities={activities} interactions={interactions} gates={gates} />
         <dl>
           {bundle && <><dt>Definition ID</dt><dd>{run.definition_id}</dd></>}
           <dt>Created</dt>

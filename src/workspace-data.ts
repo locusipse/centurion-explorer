@@ -1,136 +1,158 @@
-import { query, EngineError, type Run, type RunPage, type Snapshot, type SnapshotFile } from "./engine.js";
-import { captureReasons } from "./recording.js";
-import type { Effect } from "./logs.js";
+import type { Snapshot, SnapshotFile } from "./engine.js";
 import type { Source } from "./hosted.js";
+import { exactly, integer, isRecord, only, readCli, refuse, runId, size, type CliConfig, type CliRead } from "./centurion-cli.js";
+import { readSpec, type SpecRead } from "./spec-data.js";
 
-/** What Explorer shows for one recorded `workspace.changes` call. */
-export type Entry = {
+// What Explorer shows of a run's workspace snapshots comes from Centurion's store: `centurion workspace history <root> --json`,
+// the contract `centurion.workspace.v1` (Centurion ADR-0095 section 3). Explorer reads no effect log for it: a snapshot is
+// Centurion's application data, the store holds the row, and a call that failed or was withheld recorded no row.
+
+/** What Explorer shows for one snapshot the store holds. */
+export interface Entry {
+  /** The run that took the snapshot (`writer_run_id`). */
   run: string;
-  call: number;
+  /** The call's key in that run, such as `phase-0.changes-1`. */
+  key: string;
   label: string;
+  /** When the store recorded it, in milliseconds. */
   at: number;
-  state: string;
-} & (
-  | { kind: "snapshot"; snapshot: Snapshot }
-  | { kind: "error"; code: string }
-  | { kind: "withheld"; reason: string }
-  | { kind: "unfinished" }
-  | { kind: "malformed" }
-);
+  sha256: string;
+  snapshot: Snapshot;
+}
+
+/** The snapshots of one writer run, oldest first. */
+export interface Group {
+  run: string;
+  entries: Entry[];
+}
 
 export interface WorkspaceView {
   /** The run the person opened. */
   run: string;
   root: string;
-  /** Runs read, root included. */
-  runs: number;
-  /** The run list ended before the tree was known to be complete. */
-  incomplete: boolean;
-  /** Oldest first. */
-  entries: Entry[];
+  /** What Centurion's store holds of the root's workspace snapshots, oldest first; not configured, or an error, or the list. */
+  snapshots: CliRead<Entry[]>;
+  /** What Centurion's store holds of the root run's spec (ADR-0092): read through `centurion annotate history`. */
+  spec?: SpecRead;
 }
 
-// The capability's own bounds (Centurion ADR-0089 section 7). A recorded output past them is not a snapshot.
+// The store's own bounds (Centurion ADR-0095 section 1 and migration 0005; ADR-0089 section 7 for the file list).
+const maxSnapshots = 256;
 const maxFiles = 256;
 const maxPath = 1024 + 8;
-const maxDiff = 65536;
+const maxDiff = 32768;
 const maxLabel = 128;
 const statuses = new Set(["A", "M", "D", "T", "?"]);
-const commit = /^[0-9a-f]{40,64}$/;
-// A run list page holds at most 1,000 runs. The tree is a root and its descendants, all newer than the root.
-const pageLimit = 1000;
-const maxPages = 10;
+const commit = /^[0-9a-f]{40}$/;
+const digest = /^[0-9a-f]{64}$/;
+const key = /^[A-Za-z0-9._-]{1,64}$/;
+// Worst case: 256 snapshots of a 32 KiB diff, a 32 KiB file list and the rest, every character escaped in JSON.
+const maxBuffer = 32 * 1024 * 1024;
 
-const count = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const count = (n: unknown): n is number => integer(n, 0, Number.MAX_SAFE_INTEGER);
 
-function parseFile(value: unknown): SnapshotFile | undefined {
-  if (!isRecord(value)) return;
+function parseFile(value: unknown): SnapshotFile {
+  const required = ["path", "status", "added", "removed"];
+  if (!isRecord(value) || !only(value, [...required, "path_truncated"]) || !required.every((name) => name in value))
+    return refuse("a file has the wrong members");
   const { path, status, added, removed, path_truncated } = value;
-  if (typeof path !== "string" || path.length > maxPath) return;
-  if (typeof status !== "string" || !statuses.has(status)) return;
-  if (!count(added) || !count(removed)) return;
+  if (typeof path !== "string" || size(path) > maxPath) return refuse("a file's path is outside its bounds");
+  if (typeof status !== "string" || !statuses.has(status)) return refuse("a file's status is unknown");
+  if (!count(added) || !count(removed)) return refuse("a file's counts are not numbers");
+  if (path_truncated !== undefined && path_truncated !== true) return refuse("a file's path_truncated is not true");
   return { path, status, added, removed, ...(path_truncated === true ? { path_truncated: true } : {}) };
 }
 
-/** Validates a recorded snapshot. Anything outside the capability's contract is refused, never repaired. */
-export function parseSnapshot(value: unknown): Snapshot | undefined {
-  if (!isRecord(value)) return;
-  const { base_commit, head, files, diff, truncated } = value;
-  if (typeof base_commit !== "string" || !commit.test(base_commit)) return;
-  if (typeof head !== "string" || !commit.test(head)) return;
-  if (!Array.isArray(files) || files.length > maxFiles) return;
-  if (typeof diff !== "string" || diff.length > maxDiff) return;
-  if (typeof truncated !== "boolean") return;
-  const parsed = files.map(parseFile);
-  if (parsed.some((file) => file === undefined)) return;
-  return { base_commit, head, files: parsed as SnapshotFile[], diff, truncated };
+function parseEntry(value: unknown): Entry {
+  const keys = ["writer_run_id", "key", "label", "base_commit", "head", "files", "diff", "truncated", "sha256", "recorded_at_ms"];
+  if (!isRecord(value) || !exactly(value, keys)) return refuse("a snapshot has the wrong members");
+  const { writer_run_id, key: callKey, label, base_commit, head, files, diff, truncated, sha256, recorded_at_ms } = value;
+  if (typeof writer_run_id !== "string" || !runId.test(writer_run_id)) return refuse("a snapshot's writer run id is not valid");
+  if (typeof callKey !== "string" || !key.test(callKey)) return refuse("a snapshot's key is not valid");
+  // A label is one line of at most 128 bytes, and may be empty.
+  if (typeof label !== "string" || size(label) > maxLabel || /[\u0000-\u001f\u007f]/.test(label) || Buffer.from(label).toString() !== label)
+    return refuse("a snapshot's label is outside its bounds");
+  if (typeof base_commit !== "string" || !commit.test(base_commit)) return refuse("a snapshot's base commit is not a commit id");
+  if (typeof head !== "string" || !commit.test(head)) return refuse("a snapshot's head is not a commit id");
+  if (!Array.isArray(files) || files.length > maxFiles) return refuse("a snapshot lists more than " + maxFiles + " files");
+  if (typeof diff !== "string" || size(diff) > maxDiff) return refuse("a snapshot's diff is outside its bounds");
+  if (typeof truncated !== "boolean") return refuse("a snapshot's truncated is not a boolean");
+  if (typeof sha256 !== "string" || !digest.test(sha256)) return refuse("a snapshot's digest is not a SHA-256");
+  if (!count(recorded_at_ms)) return refuse("a snapshot's time is not a number");
+  return {
+    run: writer_run_id,
+    key: callKey,
+    label,
+    at: recorded_at_ms,
+    sha256,
+    snapshot: { base_commit, head, files: files.map(parseFile), diff, truncated },
+  };
 }
 
-export const isWorkspaceCall = (call: Effect) => call.capability === "workspace.changes" && call.capability_version === 1;
-
-/** Turns one recorded call into an entry. Input and output are as the effect log kept them. */
-export function entryOf(run: string, call: Effect): Entry {
-  const input = call.input;
-  const label = isRecord(input) && typeof input.label === "string" && input.label.length <= maxLabel ? input.label : "";
-  const base = { run, call: call.id, label, at: call.started_at_ms, state: call.state };
-  if (call.state !== "finished") return { ...base, kind: "unfinished" };
-  if (call.capture !== "full" || call.output === undefined)
-    return { ...base, kind: "withheld", reason: captureReasons[call.capture] ?? "The effect log kept no payload for this call." };
-  if (isRecord(call.output) && typeof call.output.error === "string") {
-    const code = /^[a-z_]{1,40}$/.test(call.output.error) ? call.output.error : "unknown";
-    return { ...base, kind: "error", code };
+/** Validates the output of `centurion workspace history <root> --json`, and returns its snapshots oldest first. Anything outside the contract throws `Refused`. */
+export function parseSnapshots(text: string, root: string): Entry[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return refuse("the output is not JSON");
   }
-  const snapshot = parseSnapshot(call.output);
-  return snapshot ? { ...base, kind: "snapshot", snapshot } : { ...base, kind: "malformed" };
-}
-
-/** The ids of the run tree, root first. The daemon has no tree filter, so this reads the run list newest first. */
-export async function treeRuns(
-  source: Source,
-  run: Run,
-): Promise<{ ids: string[]; incomplete: boolean; statuses: Map<string, string> }> {
-  const root = run.root_run_id;
-  const ids = new Set<string>([root, run.id]);
-  // What the run list says of each member; the opened run is known better than the list.
-  const statuses = new Map<string, string>([[run.id, run.status]]);
-  let after: string | undefined;
-  for (let page = 0; page < maxPages; page++) {
-    const result = await query<RunPage>(source.socket, source.scope, "run.list", {
-      status: "all",
-      limit: pageLimit,
-      ...(after ? { after } : {}),
-    });
-    let seenRoot = false;
-    for (const member of result.runs) {
-      if (member.root_run_id === root) {
-        ids.add(member.id);
-        if (!statuses.has(member.id)) statuses.set(member.id, member.status);
-      }
-      if (member.id === root) seenRoot = true;
-    }
-    // A run is created after its parent, so nothing older than the root belongs to the tree.
-    if (seenRoot || !result.next) return { ids: [...ids], incomplete: false, statuses };
-    after = result.next;
+  if (!isRecord(value) || !exactly(value, ["format", "root_run_id", "snapshots"])) return refuse("the output has the wrong members");
+  if (value.format !== "centurion.workspace.v1") return refuse("the format is not centurion.workspace.v1");
+  if (value.root_run_id !== root) return refuse("the output is about another run");
+  if (!Array.isArray(value.snapshots) || value.snapshots.length > maxSnapshots) return refuse("more than " + maxSnapshots + " snapshots");
+  const entries = value.snapshots.map(parseEntry);
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    const id = JSON.stringify([entry.run, entry.key]);
+    if (seen.has(id)) return refuse("a snapshot is listed twice");
+    seen.add(id);
   }
-  return { ids: [...ids], incomplete: true, statuses };
+  return entries.sort((a, b) => a.at - b.at || a.run.localeCompare(b.run) || a.key.localeCompare(b.key));
 }
 
-/** Collects every recorded workspace snapshot of a run's tree, oldest first. */
-export async function collect(source: Source, run: Run): Promise<WorkspaceView> {
-  const { ids, incomplete } = await treeRuns(source, run);
-  const reads = await Promise.all(
-    ids.map(async (id) => {
-      try {
-        const { calls } = await query<{ calls: Effect[] }>(source.socket, source.scope, "run.effects", { run_id: id });
-        return calls.filter(isWorkspaceCall).map((call) => entryOf(id, call));
-      } catch (error) {
-        // The opened run must read; a member that cannot is left out rather than hiding the rest.
-        if (id === run.id || !(error instanceof EngineError)) throw error;
-        return [];
-      }
-    }),
+/**
+ * The command exits 1 with this line when the store holds no snapshot for the root (it also exits 1 for a store it cannot
+ * read, whose line is another). Only this exact line is "nothing recorded"; every other exit is a failure.
+ */
+export const noSnapshotLine = (root: string) => "error: no workspace snapshot recorded for " + root;
+
+/**
+ * Reads the snapshots Centurion's store holds for a root run. `root` must come from a scoped `run.get` of the same request.
+ * Anything but `ok` carries no snapshots.
+ */
+export function readSnapshots(config: CliConfig | undefined, root: string, now?: () => number): Promise<CliRead<Entry[]>> {
+  return readCli(
+    config,
+    {
+      command: ["workspace", "history"],
+      subject: root,
+      flags: ["--json"],
+      format: "centurion.workspace.v1",
+      maxBuffer,
+      parse: (stdout) => parseSnapshots(stdout, root),
+      nothing: (code, stderr) => (code === 1 && stderr.split("\n").some((line) => line.trim() === noSnapshotLine(root)) ? [] : undefined),
+    },
+    now,
   );
-  const entries = reads.flat().sort((a, b) => a.at - b.at || a.run.localeCompare(b.run) || a.call - b.call);
-  return { run: run.id, root: run.root_run_id, runs: ids.length, incomplete, entries };
+}
+
+/** The entries of each writer run, oldest first within a writer; the writers are ordered by their first snapshot. */
+export function groupByWriter(entries: Entry[]): Group[] {
+  const groups = new Map<string, Group>();
+  for (const entry of entries) {
+    const group = groups.get(entry.run) ?? { run: entry.run, entries: [] };
+    group.entries.push(entry);
+    groups.set(entry.run, group);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * Collects what Centurion's store holds of a run's workspace: its snapshots and its spec record. `run` came from a scoped
+ * `run.get` of this request, so its root is the only run id the reader is given. The engine is not asked anything more.
+ */
+export async function collect(source: Source, run: { id: string; root_run_id: string }): Promise<WorkspaceView> {
+  const [snapshots, spec] = await Promise.all([readSnapshots(source.centurion, run.root_run_id), readSpec(source.centurion, run.root_run_id)]);
+  return { run: run.id, root: run.root_run_id, snapshots, spec };
 }

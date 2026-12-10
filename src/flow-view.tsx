@@ -2,7 +2,7 @@ import { originStage, receipt } from "./documents.js";
 import { StageDocument } from "./stage-documents.js";
 import { Code } from "./code.js";
 import { GateCard } from "./gate-card.js";
-import { parseGate, type Pending } from "./gates.js";
+import type { Gate, Pending } from "./gates.js";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -96,9 +96,9 @@ function Inspector({ stage, stages, select, close }: {
     stage.input === undefined && stage.first.type === "workflow.started"
       ? runInput
       : stage.input;
-  const [pending, setPending] = useState<Pending>();
+  const [pending, setPending] = useState<Pending & { gate?: Gate }>();
   const prompt = pending?.prompt;
-  const gate = pending && parseGate(pending);
+  const gate = pending?.gate;
   const interaction = stage.first.payload?.interaction_id;
   useEffect(() => {
     if (!interaction) return;
@@ -106,7 +106,7 @@ function Inspector({ stage, stages, select, close }: {
     fetch(runPath + "/flow/interactions", { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) return;
-        const items: Pending[] = await res.json();
+        const items: (Pending & { gate?: Gate })[] = await res.json();
         if (!controller.signal.aborted)
           setPending(items.find((i) => i.id === interaction));
       })
@@ -131,7 +131,7 @@ function Inspector({ stage, stages, select, close }: {
         </section>)}
       </section>}
       {pending && gate && (
-        <GateCard gate={gate} id={pending.id} run={runId} root={mount.dataset.root ?? runId} expires={pending.expires_at} />
+        <GateCard gate={gate} interaction={pending} root={mount.dataset.root ?? runId} />
       )}
       {(!retained || input !== undefined) && !(gate && input === undefined) && <><h3>Input</h3>
       {input !== undefined ? (

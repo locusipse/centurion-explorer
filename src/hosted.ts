@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import type { CliConfig } from "./centurion-cli.js";
 import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
 
 export interface Source {
@@ -7,6 +8,11 @@ export interface Source {
   scope: string;
   terminalSocket?: string;
   recordings?: string;
+  /**
+   * The Centurion program and store Explorer reads (EXPLORER_CENTURION, EXPLORER_CENTURION_STORE, EXPLORER_CENTURION_DATABASE):
+   * spec data, gates and snapshots. Only the local source has one: hosted gets none.
+   */
+  centurion?: CliConfig;
 }
 
 interface Tenant {
