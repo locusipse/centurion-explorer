@@ -1,0 +1,45 @@
+# Changelog
+
+What changed in each tagged release of Centurion Explorer, newest first.
+
+## Unreleased
+
+- Local Workbench evals: configure, run and compare evals (#35), and launch
+  approved live evals (#36).
+- Workflow bundles: a home dashboard and installed bundle browsing (#28), the
+  executed bundle version from a historical run (#29), runs for an exact
+  bundle version (#30), and version comparison side by side or inline (#31).
+- Workflow graph: live workflow stages with React Flow (#26), a fan-out,
+  pause, failure and recovery demo (#27), and retained stage documents with
+  their producing attempts (#33).
+- Session recordings: play a retained terminal recording from its activity
+  attempt (#13), recognize verified Colours task casts (#14) and reviewed
+  Workbench Colours casts (#32), and verify ended recordings before offering
+  playback (#23).
+- Live terminals: open the exact retry from a live terminal (#24) and keep
+  the exact attempt available on reload (#25).
+- Activity attempts: download retained attempt artifacts (#21) and follow
+  authorized stdout and stderr (#22).
+- Runs: compare two final workflow runs (#18), and display measured usage
+  and cost per call and run (#19).
+- Hosted reads authorized by tenant and principal (#20).
+- The browser and terminal checked against one live approval run (#12); a
+  workflow shown from authoring through approval (#15).
+- Pull request template: verification evidence and embedded media (#16,
+  #34). Agent guide: git rules and default branch name (#38, #39).
+
+## v0.1.0 (2026-12-07)
+
+The first local release.
+
+- Browse and inspect local workflow runs (#2).
+- Follow and resume workflow event history (#3).
+- Inspect recorded capability calls by activity and attempt (#5), and open
+  activity logs from a workflow event (#6).
+- Explain approval and activity waits (#7).
+- Firefox acceptance tests: multi-page run discovery (#8) and a failed child
+  traced to its parent and root (#9).
+- Inspected events kept across reconnects (#10); run visibility resolved on
+  daemons without effect logs (#11).
+- Feature specification (#1); screenshots or video required for visual
+  changes in pull requests (#4).
