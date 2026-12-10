@@ -2,20 +2,26 @@
 
 Explorer is a read-only web viewer. Consult the [project-standards](https://github.com/locusipse/project-standards) for documentation and git conventions.
 
+Centurion Explorer's [spec](https://github.com/locusipse/products/blob/main/centurion-explorer/specs/spec.md), [architecture](https://github.com/locusipse/products/blob/main/centurion-explorer/architecture/architecture.md)
+and [ADRs](https://github.com/locusipse/products/blob/main/centurion-explorer/adrs/README.md) moved to products in change P-53
+(2026-12-10); this repository keeps none of its own. A change to how
+Centurion Explorer behaves or is built updates them there, as its own pull request with
+the same change ID; a lasting decision gets an ADR there.
+
 ## Context routing table
 
 | Question | Read first |
 |---|---|
 | Requirements and handoffs | [Product documents](https://github.com/locusipse/products/tree/main/centurion-explorer) and [inbox](https://github.com/locusipse/products/tree/main/centurion-explorer/inbox) |
-| Features, protocol use and acceptance scenarios | [Feature specification](docs/spec.md) |
+| Features, protocol use and acceptance scenarios | [Feature specification](https://github.com/locusipse/products/blob/main/centurion-explorer/specs/spec.md) |
 | Run the fan-out graph demo and reproduce the approval sequence | [Release rehearsal](examples/release-rehearsal/README.md) |
-| A run's recorded workspace snapshots (EX19): read from Centurion's store through `workspace history --json`, never the effect log | [Feature specification](docs/spec.md) and [architecture](docs/architecture.md#run-workspace) |
-| A run's spec versions, comments and answers (EX20 read side): read from Centurion's store through `annotate history --json`, never the effect log | [Feature specification](docs/spec.md) and [architecture](docs/architecture.md#spec-annotations) |
-| Open gates and the commands that answer them (EX21 read side): read from Centurion's store through `gate list --json --recorded`, joined with the engine's pending question by run and exact reference | [Feature specification](docs/spec.md) and [architecture](docs/architecture.md#pending-gates) |
-| Dashboard, historical runs and bundle inspection | [Local setup](docs/guides/run-locally.md) and [feature specification](docs/spec.md) |
-| Local service, browser and daemon connections | [Architecture](docs/architecture.md) |
+| A run's recorded workspace snapshots (EX19): read from Centurion's store through `workspace history --json`, never the effect log | [Feature specification](https://github.com/locusipse/products/blob/main/centurion-explorer/specs/spec.md) and [architecture](https://github.com/locusipse/products/blob/main/centurion-explorer/architecture/architecture.md#run-workspace) |
+| A run's spec versions, comments and answers (EX20 read side): read from Centurion's store through `annotate history --json`, never the effect log | [Feature specification](https://github.com/locusipse/products/blob/main/centurion-explorer/specs/spec.md) and [architecture](https://github.com/locusipse/products/blob/main/centurion-explorer/architecture/architecture.md#spec-annotations) |
+| Open gates and the commands that answer them (EX21 read side): read from Centurion's store through `gate list --json --recorded`, joined with the engine's pending question by run and exact reference | [Feature specification](https://github.com/locusipse/products/blob/main/centurion-explorer/specs/spec.md) and [architecture](https://github.com/locusipse/products/blob/main/centurion-explorer/architecture/architecture.md#pending-gates) |
+| Dashboard, historical runs and bundle inspection | [Local setup](docs/guides/run-locally.md) and [feature specification](https://github.com/locusipse/products/blob/main/centurion-explorer/specs/spec.md) |
+| Local service, browser and daemon connections | [Architecture](https://github.com/locusipse/products/blob/main/centurion-explorer/architecture/architecture.md) |
 | Configure, run and compare local evals | [Local Workbench evals](docs/guides/workbench-evals.md) |
-| Architecture decisions and upstream contracts | [Decision references](docs/adr/README.md) |
+| Architecture decisions and upstream contracts | [Decision references](https://github.com/locusipse/products/blob/main/centurion-explorer/adrs/README.md) |
 | How to use each feature: recordings, live terminals, artifacts, hosted review, process output, stage documents, browser tests | [Guides](docs/guides/) |
 | What changed in each release | [Changelog](CHANGELOG.md) |
 | Upstream read operations | [Engine protocol](https://github.com/locusipse/centurion-engine/blob/main/docs/protocol.md) |

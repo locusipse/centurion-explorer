@@ -44,9 +44,9 @@ covers scopes, ports and each page.
 
 | Document | What it covers |
 |---|---|
-| [Spec](docs/spec.md) | Features, protocol use and acceptance scenarios |
-| [Architecture](docs/architecture.md) | The local service, browser and daemon connections |
-| [Decisions](docs/adr/README.md) | Decision references and upstream contracts |
+| [Spec](https://github.com/locusipse/products/blob/main/centurion-explorer/specs/spec.md) | Features, protocol use and acceptance scenarios |
+| [Architecture](https://github.com/locusipse/products/blob/main/centurion-explorer/architecture/architecture.md) | The local service, browser and daemon connections |
+| [Decisions](https://github.com/locusipse/products/blob/main/centurion-explorer/adrs/README.md) | Decision references and upstream contracts |
 | [Run locally](docs/guides/run-locally.md) | Dashboard, run history, bundles, version comparison, graph, event history, activity logs |
 | [Browser acceptance tests](docs/guides/browser-acceptance-test.md) | The Firefox suite and the parity test against `run watch` |
 | [Inspect a run's workspace](docs/guides/workspace.md) | Workspace snapshots, spec annotations and the Centurion settings, read from Centurion's store |
