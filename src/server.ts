@@ -353,14 +353,10 @@ createServer(async (req, res) => {
     const workspace = /^\/runs\/([^/]+)\/workspace$/.exec(url.pathname);
     if (workspace) {
       const { run } = await query<Detail>(socket, scope, "run.get", { run_id: decodeURIComponent(workspace[1]) });
-      try {
-        const view = await collect(source, run);
-        res.end(workspacePage(view, select(view.entries, url.searchParams.get("run"), url.searchParams.get("call"))));
-      } catch (error) {
-        if (!(error instanceof EngineError && error.code === "unsupported")) throw error;
-        // An older daemon rejects the operation before it can check the run.
-        res.end(workspacePage({ run: run.id, root: run.root_run_id, runs: 1, incomplete: false, entries: [] }, undefined, true));
-      }
+      // Everything on the page is read through the Centurion program from its store, for the root of the run `run.get` returned.
+      const view = await collect(source, run);
+      const chosen = view.snapshots.state === "ok" ? select(view.snapshots.value, url.searchParams.get("run"), url.searchParams.get("key")) : undefined;
+      res.end(workspacePage(view, chosen));
       return;
     }
     const stageInteractions = /^\/runs\/([^/]+)\/flow\/interactions$/.exec(url.pathname);
