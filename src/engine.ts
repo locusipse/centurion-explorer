@@ -116,3 +116,21 @@ export async function query<T>(
   }
   throw new Error("Daemon disconnected");
 }
+
+/** One file of a workspace snapshot, as `centurion workspace history --json` lists it (centurion.workspace.v1, Centurion ADR-0095). */
+export interface SnapshotFile {
+  path: string;
+  /** `A`, `M`, `D`, `T`, or `?` for an untracked file that is not ignored. */
+  status: string;
+  added: number;
+  removed: number;
+  path_truncated?: boolean;
+}
+/** What a snapshot records of the worktree. All text came from an agent's files: treat it as untrusted. */
+export interface Snapshot {
+  base_commit: string;
+  head: string;
+  files: SnapshotFile[];
+  diff: string;
+  truncated: boolean;
+}

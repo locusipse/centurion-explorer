@@ -8,7 +8,8 @@
     "test:browser": "npm run build && node --test test/acceptance/*.test.mjs",
     "test:output": "npm run build && node --test test/output/*.test.mjs",
     "test:parity": "npm run build && node --test test/parity/watch.test.mjs",
-    "test:playback": "npm run build && node --test test/playback/*.test.mjs"
+    "test:playback": "npm run build && node --test test/playback/*.test.mjs",
+    "test:workspace": "npm run build && node --test test/workspace-live/*.test.mjs"
   },
   "repository": {
     "type": "git",

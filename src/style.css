@@ -540,3 +540,26 @@ main {
   padding-block: 0.5rem;
   font-weight: 600;
 }
+
+.workspace-note { border-left: 4px solid #b58a2b; background: #faf3df; padding: .5rem .75rem; }
+.workspace-diff { max-height: 68vh; overflow: auto; white-space: pre; tab-size: 4; font-size: .85rem; }
+.workspace-diff .diff-add { background: #def3df; }
+.workspace-diff .diff-del { background: #fbe5e2; }
+.workspace-diff .diff-hunk { color: #4a5a8a; }
+.workspace-diff .diff-head { font-weight: bold; }
+.gate { border-left: 3px solid #b58900; padding-left: .75rem; }
+.gate-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gate-commands { list-style: none; padding: 0; }
+.gate-commands pre { margin: .25rem 0 .75rem; overflow-x: auto; }
+.gate-commands code { user-select: all; }
+.annotate-commands { list-style: none; padding: 0; }
+.annotate-commands pre { margin: .25rem 0 .75rem; overflow-x: auto; }
+.annotate-commands code { user-select: all; }
+.spec-lines { border-collapse: collapse; width: 100%; }
+.spec-number { text-align: right; color: #6b6b6b; padding-right: .75rem; vertical-align: top; user-select: none; }
+.spec-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.spec-comments { list-style: none; padding: 0; }
+.spec-comment { border-left: 3px solid #4a5a8a; padding-left: .75rem; margin: .5rem 0; }
+.spec-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.spec-quote, .spec-replacement { white-space: pre-wrap; overflow-wrap: anywhere; margin: .25rem 0; }
+.spec-revisions { list-style: none; padding: 0; }

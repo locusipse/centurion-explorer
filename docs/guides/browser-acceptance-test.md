@@ -13,3 +13,4 @@ To compare both viewers against one live approval workflow, set
 set `FIREFOX_BIN` as above and run `npm run test:parity`. The test checks
 the wait reason, event sequence and recorded result in both clients.
 
+The gate tests need a real Centurion: set `CENTURION_BIN` to a Centurion build that has `gate list --recorded` and `CENTURION_GATE_BUNDLE` to its `src/host/testdata/bundles/workflow-gate` directory (its sibling `workflow-gate-child` is installed too). The gate test then runs a real `wf.gate` in a root and in a child run and browses the gates it records; without these two settings it fails with a message that asks for them.

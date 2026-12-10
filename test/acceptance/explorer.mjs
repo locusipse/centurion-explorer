@@ -44,7 +44,7 @@ async function localPort() {
 export async function withExplorer(
   check,
   prepare,
-  { recordingsDirectory, terminalSocket, reducedMotion, evalRunner } = {},
+  { recordingsDirectory, terminalSocket, reducedMotion, evalRunner, centurion } = {},
 ) {
   const engine = process.env.CENTURION_WORKFLOW ?? "centurion-workflow";
   const firefox = process.env.FIREFOX_BIN;
@@ -54,13 +54,18 @@ export async function withExplorer(
     db = join(dir, "runs.db"),
     socket = db + ".sock";
   const args = ["--database", db, "--json"];
+  // With `centurion` (the program Explorer runs to read a spec record), Centurion's store is one file of this directory,
+  // named to the daemon, the commands prepare runs and Explorer alike.
+  const store = join(dir, "centurion-store.db");
+  const env = centurion ? { ...process.env, CENTURION_STORE: store } : process.env;
   let daemon, web, browser;
   try {
     const cli = async (...commands) =>
-      JSON.parse((await execute(engine, [...args, ...commands])).stdout);
-    if (prepare) await prepare({ dir, cli });
+      JSON.parse((await execute(engine, [...args, ...commands], { env })).stdout);
+    if (prepare) await prepare({ dir, cli, env, store });
     const startDaemon = async () => {
       daemon = spawn(engine, [...args, "serve"], {
+        env,
         stdio: ["ignore", "ignore", "inherit"],
       });
       await once(daemon, "spawn");
@@ -77,6 +82,10 @@ export async function withExplorer(
         EXPLORER_RECORDINGS_DIR: recordingsDirectory ?? "",
         EXPLORER_TERMINAL_SOCKET: terminalSocket ?? "",
         EXPLORER_SCOPE: "local",
+        EXPLORER_CENTURION: centurion ?? "",
+        EXPLORER_CENTURION_STORE: centurion ? store : "",
+        // The engine database the store belongs to, so the program's identity check compares the right file.
+        EXPLORER_CENTURION_DATABASE: centurion ? db : "",
         EXPLORER_EVAL_WORKBENCH: evalRunner ? join(dir, "workbench") : "",
         EXPLORER_EVAL_STORE: evalRunner ? join(dir, "evals") : "",
       },
@@ -100,6 +109,8 @@ export async function withExplorer(
       page,
       origin,
       socket,
+      env,
+      store,
       stopDaemon: () => stop(daemon),
       startDaemon,
     });

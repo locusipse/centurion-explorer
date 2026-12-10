@@ -1,0 +1,416 @@
+import { layout } from "./pages.js";
+import { annotateCommands } from "./gates.js";
+import { conductorView, specLines, type ConductorView, type Pinned, type SpecRead } from "./spec-data.js";
+import { groupByWriter, type Entry, type WorkspaceView } from "./workspace-data.js";
+
+const runUrl = (id: string) => "/runs/" + encodeURIComponent(id);
+const pageUrl = (view: { run: string }) => runUrl(view.run) + "/workspace";
+const selectUrl = (view: { run: string }, entry: Entry) =>
+  pageUrl(view) + "?" + new URLSearchParams({ run: entry.run, key: entry.key });
+
+const statusNames: Record<string, string> = {
+  A: "Added",
+  M: "Modified",
+  D: "Deleted",
+  T: "Type changed",
+  "?": "Untracked",
+};
+
+const when = (ms: number) => new Date(ms).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
+const named = (entry: Entry) => (entry.label ? entry.label : "(no label)");
+
+/** Which entry to show: the one the query names, matched against the entries read, else the latest. */
+export function select(entries: Entry[], run: string | null, key: string | null) {
+  if (run !== null && key !== null) {
+    const found = entries.find((entry) => entry.run === run && entry.key === key);
+    if (found) return found;
+  }
+  return entries.at(-1);
+}
+
+function Diff({ text }: { text: string }) {
+  if (!text) return <p>The diff is empty.</p>;
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  return (
+    <pre className="workspace-diff" tabIndex={0} aria-label="Diff">
+      {lines.map((line, i) => (
+        <span
+          key={i}
+          className={
+            line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ")
+              ? "diff-head"
+              : line.startsWith("@@")
+                ? "diff-hunk"
+                : line.startsWith("+")
+                  ? "diff-add"
+                  : line.startsWith("-")
+                    ? "diff-del"
+                    : undefined
+          }
+        >
+          {line + "\n"}
+        </span>
+      ))}
+    </pre>
+  );
+}
+
+function Shown({ entry, view }: { entry: Entry; view: WorkspaceView }) {
+  const { snapshot } = entry;
+  return (
+    <section aria-labelledby="snapshot-title">
+      <h2 id="snapshot-title">{named(entry)}</h2>
+      <dl>
+        <dt>Recorded</dt>
+        <dd>{when(entry.at)}</dd>
+        <dt>Run</dt>
+        <dd>
+          <a href={runUrl(entry.run)}>{entry.run}</a>
+          {entry.run !== view.root && " (child run)"}
+        </dd>
+        <dt>Key</dt>
+        <dd className="mono">{entry.key}</dd>
+        <dt>Base commit</dt>
+        <dd className="mono">{snapshot.base_commit}</dd>
+        <dt>Head</dt>
+        <dd className="mono">{snapshot.head}</dd>
+        <dt>Digest</dt>
+        <dd className="mono">{entry.sha256}</dd>
+      </dl>
+      {snapshot.truncated && (
+        <p role="note" className="workspace-note">
+          This snapshot was cut at a size limit. The file list or the diff is incomplete.
+        </p>
+      )}
+      {snapshot.files.length ? (
+        <div className="scroll">
+          <table aria-label="Changed files">
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Path</th>
+                <th>Added</th>
+                <th>Removed</th>
+              </tr>
+            </thead>
+            <tbody>
+              {snapshot.files.map((file, i) => (
+                <tr key={i}>
+                  <td>{statusNames[file.status] ?? file.status}</td>
+                  <td className="mono">
+                    {file.path}
+                    {file.path_truncated && " (path cut)"}
+                  </td>
+                  <td>{file.added}</td>
+                  <td>{file.removed}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p>No files differ from the base commit in this snapshot.</p>
+      )}
+      <h3>Diff</h3>
+      <Diff text={snapshot.diff} />
+    </section>
+  );
+}
+
+function Earlier({ entries, shown, view }: { entries: Entry[]; shown: Entry; view: WorkspaceView }) {
+  const others = entries.filter((entry) => entry !== shown);
+  if (!others.length) return null;
+  // The snapshots are grouped by the run that took them, the group of the newest first and each group newest first.
+  const groups = groupByWriter(others)
+    .map((group) => ({ run: group.run, entries: [...group.entries].reverse() }))
+    .sort((a, b) => b.entries[0].at - a.entries[0].at);
+  const several = groups.length > 1;
+  return (
+    <section aria-labelledby="earlier-title">
+      <h2 id="earlier-title">Other snapshots</h2>
+      {groups.map((group) => (
+        <div key={group.run} data-writer={group.run}>
+          {several && (
+            <h3>
+              {group.run === view.root ? "Run " : "Child run "}
+              <a href={runUrl(group.run)} className="mono">{group.run}</a>
+            </h3>
+          )}
+          <ul>
+            {group.entries.map((entry) => (
+              <li key={entry.run + "/" + entry.key}>
+                <a href={selectUrl(view, entry)}>{named(entry)}</a>{" "}
+                <small>
+                  {when(entry.at)}
+                  {entry.run !== view.root && !several && " · child run " + entry.run}
+                  {" · " + entry.snapshot.files.length + (entry.snapshot.files.length === 1 ? " file" : " files")}
+                </small>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+const kindNames: Record<string, string> = { delete: "Delete", insert: "Insert", replace: "Replace", remark: "Remark" };
+const verdictNames: Record<string, string> = { applied: "Applied", declined: "Declined", answered: "Answered" };
+
+const rangeText = (lines: { start: number; end: number }) =>
+  lines.start === lines.end ? "line " + lines.start : "lines " + lines.start + " to " + lines.end;
+
+/** One comment with the answer it got. Every text in it was written by a person or an agent and renders as text. */
+function Comment({ pin, stale }: { pin: Pinned; stale: boolean }) {
+  const { comment } = pin;
+  const { answer } = comment;
+  return (
+    <li className="spec-comment" data-comment={comment.id} data-kind={comment.kind} data-verdict={answer?.verdict}>
+      <p>
+        <strong>{kindNames[comment.kind]}</strong> on {rangeText(comment.lines)}
+        {comment.requirement_id && (
+          <>
+            {" "}
+            about <span className="mono">{comment.requirement_id}</span>
+          </>
+        )}{" "}
+        <small>
+          comment <span className="mono">{comment.id}</span>
+        </small>
+      </p>
+      <pre className="spec-text spec-quote" aria-label="Quote">{comment.quote}</pre>
+      {comment.text && <p className="spec-text">{comment.text}</p>}
+      {comment.replacement !== undefined && (
+        <>
+          <p>Proposed replacement:</p>
+          <pre className="spec-text spec-replacement" aria-label="Replacement">{comment.replacement}</pre>
+        </>
+      )}
+      {answer ? (
+        <p className="spec-text spec-answer">
+          <strong>{verdictNames[answer.verdict]}</strong> in revision {answer.revision}. {answer.text}
+        </p>
+      ) : (
+        <p role="note" className="workspace-note">Not answered yet.</p>
+      )}
+      {pin.pinnedRevision === undefined ? (
+        <p role="note" className="workspace-note">
+          This comment is pinned to a version of the spec that the store does not hold, so its lines cannot be checked.
+        </p>
+      ) : (
+        stale && (
+          <p role="note" className="workspace-note">
+            Stale pin: this comment was made on revision {pin.pinnedRevision}, an earlier version than the one shown. Its
+            line numbers are not the lines above.
+          </p>
+        )
+      )}
+      {pin.quoteHolds === false && (
+        <p role="note" className="workspace-note">
+          The quote is not the text of those lines in the version the comment names.
+        </p>
+      )}
+    </li>
+  );
+}
+
+function Batch({ held }: { held: ConductorView["batches"][number] }) {
+  const { batch } = held;
+  return (
+    <li className="spec-revision" data-batch={batch.batch_id}>
+      <h4>
+        Batch <small className="mono">{batch.batch_id}</small>
+      </h4>
+      <p>
+        {batch.comments.length} {batch.comments.length === 1 ? "comment" : "comments"} from{" "}
+        <span className="mono">{batch.by_claimed}</span> ({batch.actor_kind}, as claimed; Centurion does not check it) on
+        revision {held.comments[0]?.pinnedRevision ?? "?"}, sent {when(batch.sent_at_ms)}.
+        {!held.answered && " The revision loop has not answered it."}
+      </p>
+      <ul className="spec-comments">
+        {held.comments.map((pin) => (
+          <Comment key={pin.comment.id} pin={pin} stale={pin.older} />
+        ))}
+      </ul>
+    </li>
+  );
+}
+
+function Conductor({ held }: { held: ConductorView }) {
+  const { latest } = held;
+  // The comments of the latest version appear on their lines. An older batch is listed below, with its stale-pin flag.
+  const inline = new Map<number, Pinned[]>();
+  for (const batch of held.batches)
+    for (const pin of batch.comments)
+      if (!pin.older && pin.quoteHolds !== false)
+        inline.set(pin.comment.lines.end, [...(inline.get(pin.comment.lines.end) ?? []), pin]);
+  return (
+    <section aria-label={"Conductor " + held.conductor_run_id} className="spec-conductor" data-conductor={held.conductor_run_id}>
+      <h3>
+        Conductor <a href={runUrl(held.conductor_run_id)} className="mono">{held.conductor_run_id}</a>
+      </h3>
+      {latest ? (
+        <>
+          <dl>
+            <dt>Path</dt>
+            <dd className="mono">{latest.path}</dd>
+            <dt>Version</dt>
+            <dd>
+              Revision {latest.revision} of {held.versions.length} recorded
+            </dd>
+            <dt>Blob</dt>
+            <dd className="mono">{latest.blob}</dd>
+            <dt>Size</dt>
+            <dd>
+              {latest.bytes} bytes, {latest.lines} {latest.lines === 1 ? "line" : "lines"}
+            </dd>
+            <dt>Recorded</dt>
+            <dd>{when(latest.recorded_at_ms)}</dd>
+          </dl>
+          <div className="scroll">
+            <table className="spec-lines" aria-label="Spec lines">
+              <tbody>
+                {specLines(latest.text).flatMap((line, i) => {
+                  const number = i + 1;
+                  return [
+                    <tr key={"l" + number} id={"spec-line-" + number}>
+                      <td className="spec-number">{number}</td>
+                      <td className="mono spec-line">{line}</td>
+                    </tr>,
+                    ...(inline.get(number) ?? []).map((pin) => (
+                      <tr key={"c" + pin.batch.batch_id + "/" + pin.comment.id} className="spec-inline">
+                        <td />
+                        <td>
+                          <ul className="spec-comments">
+                            <Comment pin={pin} stale={false} />
+                          </ul>
+                        </td>
+                      </tr>
+                    )),
+                  ];
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : (
+        <p role="note" className="workspace-note">
+          The store holds comments for this conductor but no version of the spec, so none is shown.
+        </p>
+      )}
+      {held.batches.length > 0 && (
+        <>
+          <h4>Comment batches</h4>
+          <ul className="spec-revisions">
+            {held.batches.map((batch) => (
+              <Batch key={batch.batch.batch_id} held={batch} />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The spec record of the root run, read from Centurion's store through `centurion annotate history` (ADR-0092 section 9). */
+function Spec({ read, view }: { read: SpecRead; view: WorkspaceView }) {
+  const held = read.state === "ok" ? read.history.conductors.map(conductorView) : [];
+  return (
+    <section aria-labelledby="spec-title" className="spec">
+      <h2 id="spec-title">Spec</h2>
+      {read.state === "unconfigured" ? (
+        <p role="note" className="workspace-note">
+          Spec data comes from Centurion's store and is not configured: set <code>EXPLORER_CENTURION</code> to the
+          Centurion program and <code>EXPLORER_CENTURION_STORE</code> to the store's absolute path.
+        </p>
+      ) : read.state === "error" ? (
+        <p role="note" className="workspace-note">
+          The spec record of the root run could not be read from Centurion's store. {read.message}
+        </p>
+      ) : held.length === 0 ? (
+        <p role="note" className="workspace-note">
+          Centurion's store holds no spec data for run <span className="mono">{view.root}</span>.
+        </p>
+      ) : (
+        <>
+          <p>
+            This is what Centurion's store holds of run <span className="mono">{view.root}</span>: each conductor's latest
+            version of the spec, and the comments sent on it with their answers. Text in a spec and in comments may be
+            untrusted.
+          </p>
+          <p>Explorer cannot comment. Run these where Centurion runs:</p>
+          <ul className="annotate-commands">
+            {annotateCommands(view.root).map(({ label, command }) => (
+              <li key={label}>
+                {label}
+                <pre><code>{command}</code></pre>
+              </li>
+            ))}
+          </ul>
+          {held.map((each) => (
+            <Conductor key={each.conductor_run_id} held={each} />
+          ))}
+          <p>
+            Creating comments in the browser is not built: Explorer has no write route to a run, and no engine rule or
+            identity mapping says who may comment.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** A run's workspace: the snapshots Centurion's store holds for its root run, and the spec record. Reads nothing from disk. */
+export function workspacePage(view: WorkspaceView, chosen: Entry | undefined) {
+  const read = view.snapshots;
+  const entries = read.state === "ok" ? read.value : [];
+  return layout(
+    "Workspace",
+    <>
+      <a href={runUrl(view.run)}>← Run overview</a>
+      <h1>Workspace</h1>
+      <p className="mono">{view.run}</p>
+      {view.root !== view.run && (
+        <p>
+          Part of the run tree of <a href={runUrl(view.root)}>{view.root}</a>.
+        </p>
+      )}
+      <p>
+        This is what Centurion's store recorded of the run tree's workspace snapshots, not a live view of its files. Text in
+        a snapshot comes from the agent's files and may be untrusted.
+      </p>
+      {view.spec && <Spec read={view.spec} view={view} />}
+      {read.state === "unconfigured" ? (
+        <section aria-labelledby="snapshots-title">
+          <h2 id="snapshots-title">Snapshots</h2>
+          <p role="note" className="workspace-note">
+            Snapshots come from Centurion's store and are not configured: set <code>EXPLORER_CENTURION</code> to the
+            Centurion program and <code>EXPLORER_CENTURION_STORE</code> to the store's absolute path.
+          </p>
+        </section>
+      ) : read.state === "error" ? (
+        <section aria-labelledby="snapshots-title">
+          <h2 id="snapshots-title">Snapshots</h2>
+          <p role="note" className="workspace-note">
+            The snapshots of the root run could not be read from Centurion's store. {read.message}
+          </p>
+        </section>
+      ) : chosen ? (
+        <>
+          <Shown entry={chosen} view={view} />
+          <Earlier entries={entries} shown={chosen} view={view} />
+        </>
+      ) : (
+        <section>
+          <h2>No snapshot recorded yet</h2>
+          <p>
+            Centurion's store holds no workspace snapshot for run <span className="mono">{view.root}</span>. A workflow records
+            one with <code>wf.changes</code>, before each gate. Specs and the plan appear here as changed files once the
+            delivery conductor writes them.
+          </p>
+        </section>
+      )}
+    </>,
+  );
+}

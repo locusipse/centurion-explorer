@@ -3,6 +3,8 @@ import { Code } from "./code.js";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Detail, RunPage } from "./engine.js";
+import { GateCard } from "./gate-card.js";
+import type { GatesView } from "./gates.js";
 
 export const statuses = [
   "all",
@@ -150,25 +152,42 @@ export function RunTable({runs,names}: {runs: RunPage["runs"]; names?: Map<strin
       );
 }
 function PendingWork({
+  run,
+  root,
   activities,
   interactions,
-}: Pick<Detail, "activities" | "interactions">) {
-  if (!activities.length && !interactions.length) return null;
+  gates,
+}: Pick<Detail, "activities" | "interactions"> & { run: string; root: string; gates: GatesView }) {
+  const views = gates.state === "ok" ? gates.views : [];
+  // A question of this run that waits on a recorded gate is that gate's card; every other question renders as it always did.
+  const own = new Map(views.filter((v) => v.interaction && v.gate.run_id === run).map((v) => [v.interaction!.id, v]));
+  const others = views.filter((v) => !(v.interaction && v.gate.run_id === run && own.has(v.interaction.id)));
+  const failed = gates.state === "error";
+  if (!activities.length && !interactions.length && !others.length && !failed) return null;
   return (
     <section className="pending-work" aria-label="Pending work">
-      {interactions.map((item) => (
-        <div key={item.id}>
-          <h2>
-            {item.type === "approval"
-              ? "Awaiting approval"
-              : item.type === "choice"
-                ? "Awaiting a choice"
-                : "Awaiting a response"}
-          </h2>
-          <p>{item.prompt}</p>
-          {item.expires_at && <small>Expires {item.expires_at}</small>}
-        </div>
+      {interactions.map((item) => {
+        const view = own.get(item.id);
+        return view ? (
+          <GateCard key={item.id} gate={view.gate} interaction={item} root={root} />
+        ) : (
+          <div key={item.id}>
+            <h2>
+              {item.type === "approval"
+                ? "Awaiting approval"
+                : item.type === "choice"
+                  ? "Awaiting a choice"
+                  : "Awaiting a response"}
+            </h2>
+            <p>{item.prompt}</p>
+            {item.expires_at && <small>Expires {item.expires_at}</small>}
+          </div>
+        );
+      })}
+      {others.map(({ gate, interaction }) => (
+        <GateCard key={gate.run_id + "/" + gate.key} gate={gate} interaction={interaction} root={root} />
       ))}
+      {gates.state === "error" && <p className="gate-error">Gates could not be read from Centurion's store: {gates.message}</p>}
       {activities.map((group, i) => (
         <div key={i}>
           <h2>
@@ -190,7 +209,7 @@ function PendingWork({
     </section>
   );
 }
-export function detail({ run, activities, interactions }: Detail, liveTerminals = false, bundle?: { label: string; href: string }) {
+export function detail({ run, activities, interactions }: Detail, liveTerminals = false, bundle?: { label: string; href: string }, gates: GatesView = { state: "unconfigured" }) {
   return layout(
     run.id,
     <>
@@ -200,7 +219,8 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
       <p className="run-links">
         {bundle && <a href={bundle.href}>View bundle source →</a>}
         <a href={runUrl(run.id) + "/flow"}>Workflow graph →</a>{" "}
-        <a href={runUrl(run.id) + "/logs"}>Activity logs →</a>
+        <a href={runUrl(run.id) + "/logs"}>Activity logs →</a>{" "}
+        <a href={runUrl(run.id) + "/workspace"}>Workspace →</a>
         {liveTerminals && <a href={runUrl(run.id) + "/terminals"}>Live terminals →</a>}
       </p>
       {isFinal(run.status) && <form action="/compare" className="tools">
@@ -210,7 +230,7 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
       </form>}
       <section id="overview">
         <Status value={run.status} />
-        <PendingWork activities={activities} interactions={interactions} />
+        <PendingWork run={run.id} root={run.root_run_id} activities={activities} interactions={interactions} gates={gates} />
         <dl>
           {bundle && <><dt>Definition ID</dt><dd>{run.definition_id}</dd></>}
           <dt>Created</dt>
@@ -279,7 +299,7 @@ export function flowPage({run}: Detail) {
     <a href={runUrl(run.id)}>← Run overview</a>
     <h1>Workflow graph</h1><p className="mono">{run.id}</p>
     <link rel="stylesheet" href="/flow-ui.css" />
-    <div id="workflow-flow" data-input={JSON.stringify(run.input)} />
+    <div id="workflow-flow" data-input={JSON.stringify(run.input)} data-root={run.root_run_id} />
     <script type="module" src="/flow-ui.js" />
   </>);
 }

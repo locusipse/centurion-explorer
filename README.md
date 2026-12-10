@@ -49,6 +49,7 @@ covers scopes, ports and each page.
 | [Decisions](docs/adr/README.md) | Decision references and upstream contracts |
 | [Run locally](docs/guides/run-locally.md) | Dashboard, run history, bundles, version comparison, graph, event history, activity logs |
 | [Browser acceptance tests](docs/guides/browser-acceptance-test.md) | The Firefox suite and the parity test against `run watch` |
+| [Inspect a run's workspace](docs/guides/workspace.md) | Workspace snapshots, spec annotations and the Centurion settings, read from Centurion's store |
 | [Play a session recording](docs/guides/session-recordings.md) | Retained casts and the playback test |
 | [Watch a live terminal](docs/guides/live-terminals.md) | The Centurion terminal feed |
 | [Download an attempt artifact](docs/guides/attempt-artifacts.md) | Retained attempt artifacts |
