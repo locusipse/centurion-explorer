@@ -6,21 +6,60 @@ export interface Pending {
   expires_at: string | null;
 }
 
-/** A pending gate: a `question` whose prompt is `[gate <name>] <summary>` (Centurion ADR-0089 section 1). */
+/**
+ * A gate as Centurion's store records it (`centurion gate list <root> --json --recorded`, contract `centurion.gates.v1`).
+ * The store is the record: the name, the summary and the answers come from it, never from the engine's interaction.
+ */
 export interface Gate {
+  /** The run that opened the gate. */
+  run_id: string;
+  /** The workflow's key for the gate, such as `phase-0.gate-1`. */
+  key: string;
   name: string;
-  /** Text after the prefix. It may quote agent output: untrusted. */
+  /** It may quote agent output: untrusted. */
   summary: string;
+  answers: string[];
+  /** The gate takes a `revise` answer, which `centurion annotate send` gives (Centurion ADR-0092). */
+  revise: boolean;
 }
 
-// The exact prefix and nothing looser: a near miss is an ordinary question.
-const prefix = /^\[gate ([a-z0-9._-]{1,64})\] /;
+/** An open gate, and the engine's question that waits on it. With no question the gate waits for the run to ask it. */
+export interface GateView {
+  gate: Gate;
+  /** The pending question of the gate's run, matched by run id and exact reference. */
+  interaction?: Pending;
+}
 
-/** Reads a gate from a pending interaction. Only a `question` with the exact prefix is one. */
-export function parseGate(item: Pick<Pending, "type" | "prompt">): Gate | undefined {
-  if (item.type !== "question" || typeof item.prompt !== "string") return;
-  const match = prefix.exec(item.prompt);
-  return match ? { name: match[1], summary: item.prompt.slice(match[0].length) } : undefined;
+/** What the page shows of a tree's gates: the joined gates, or why there are none to show. */
+export type GatesView =
+  | { state: "ok"; views: GateView[] }
+  | { state: "unconfigured" }
+  | { state: "error"; message: string };
+
+/** The fixed prompt of the engine's question for a gate (Centurion ADR-0094): the reference, not the gate's text. */
+export const gateReference = (key: string) => "centurion gate " + key;
+
+/** A pending interaction and the run that holds it. */
+export interface Held {
+  run: string;
+  item: Pending;
+}
+
+/**
+ * Joins the open gates the store holds with the engine's pending questions. The only join is an exact one: the question's run is
+ * the gate's run and its prompt is `centurion gate <key>`. Nothing is read out of a prompt. A gate with no such question is not
+ * pending in the engine (yet, or any more); it is listed when `live` says its run still runs, as waiting for the run.
+ */
+export function joinGates(gates: Gate[], held: Held[], live: (run: string) => boolean = () => true): GateView[] {
+  const views: GateView[] = [];
+  for (const gate of gates) {
+    const found = held.find(
+      ({ run, item }) => run === gate.run_id && item.type === "question" && item.prompt === gateReference(gate.key),
+    );
+    if (found) views.push({ gate, interaction: found.item });
+    else if (live(gate.run_id)) views.push({ gate });
+  }
+  return views;
 }
 
 /** POSIX single-quote a word so a shell reads it back as one literal argument. */
@@ -38,5 +77,16 @@ export function gateCommands(interaction: string, root: string): { label: string
     { label: "Approve", command: "centurion gate approve " + shellQuote(interaction) },
     { label: "Reject with a reason", command: "centurion gate reject " + shellQuote(interaction) + " --reason '...'" },
     { label: "Send a steering note to the run", command: "centurion steer " + shellQuote(root) + " '...'" },
+  ];
+}
+
+/**
+ * The commands that show a run's recorded spec and send a batch of comments from a terminal (Centurion ADR-0092
+ * section 6). Explorer never runs them. Comments are drafted on the person's machine with `centurion annotate add`.
+ */
+export function annotateCommands(root: string): { label: string; command: string }[] {
+  return [
+    { label: "Show the recorded spec", command: "centurion annotate show " + shellQuote(root) },
+    { label: "Send the drafted comments", command: "centurion annotate send " + shellQuote(root) },
   ];
 }

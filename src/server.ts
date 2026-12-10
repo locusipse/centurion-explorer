@@ -9,6 +9,7 @@ import { activityLogs, recordingPage, type Effect } from "./logs.js";
 import { streamHistory } from "./stream.js";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { query, EngineError, type Detail, type RunPage } from "./engine.js";
 import { layout, listing, detail, flowPage, statuses, isFinal } from "./pages.js";
 import { listTerminals, readTerminal, terminalId } from "./terminal.js";
@@ -16,7 +17,8 @@ import { endedTerminalPage, terminalList, terminalPage } from "./terminal-view.j
 
 import { comparison } from "./compare.js";
 import { collect } from "./workspace-data.js";
-import { treeInteractions } from "./gates-data.js";
+import { runGates, treeGates } from "./gates-data.js";
+import type { GatesView } from "./gates.js";
 import { select, workspacePage } from "./workspace.js";
 
 import { loadPolicy, type Source } from "./hosted.js";
@@ -46,6 +48,18 @@ async function settledTerminal(
   };
 }
 
+/**
+ * The program and files Explorer reads Centurion's store through (spec data and gates). With the program or the store unset
+ * nothing is read and each section says so. The engine database is optional: it is the file the store belongs to, and without
+ * it the program's identity check compares the store with its own default database.
+ */
+function centurionSettings(program: string | undefined, store: string | undefined, database: string | undefined) {
+  if (!program || !store) return undefined;
+  if (!isAbsolute(store)) throw Error("EXPLORER_CENTURION_STORE must be an absolute path");
+  if (database && !isAbsolute(database)) throw Error("EXPLORER_CENTURION_DATABASE must be an absolute path");
+  return { program, store, ...(database ? { database } : {}) };
+}
+
 const policyPath = process.env.EXPLORER_HOSTED_CONFIG;
 const evalRunner = configuredEvalRunner();
 const local: Source = {
@@ -53,6 +67,7 @@ const local: Source = {
   scope: process.env.EXPLORER_SCOPE ?? "local",
   terminalSocket: process.env.EXPLORER_TERMINAL_SOCKET,
   recordings: process.env.EXPLORER_RECORDINGS_DIR,
+  centurion: centurionSettings(process.env.EXPLORER_CENTURION, process.env.EXPLORER_CENTURION_STORE, process.env.EXPLORER_CENTURION_DATABASE),
 };
 if (!policyPath && !local.socket) throw Error("Set EXPLORER_SOCKET or EXPLORER_HOSTED_CONFIG");
 const port = Number(process.env.PORT ?? 4317);
@@ -350,8 +365,10 @@ createServer(async (req, res) => {
     }
     const stageInteractions = /^\/runs\/([^/]+)\/flow\/interactions$/.exec(url.pathname);
     if (stageInteractions) {
-      const {interactions} = await query<Detail>(socket, scope, "run.get", {run_id: decodeURIComponent(stageInteractions[1])});
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(interactions));
+      const {run, interactions} = await query<Detail>(socket, scope, "run.get", {run_id: decodeURIComponent(stageInteractions[1])});
+      // A question that waits on a gate the store records carries that gate; the stage panel renders it with the gate card.
+      const gates = await runGates(source, run, interactions).catch(() => new Map());
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(interactions.map(item => ({ ...item, gate: gates.get(item.id) }))));
       return;
     }
     const stageCalls = /^\/runs\/([^/]+)\/flow\/calls$/.exec(url.pathname);
@@ -478,12 +495,12 @@ createServer(async (req, res) => {
     });
     const bundles = await catalog(socket, scope).catch(() => null);
     const runBundle = bundles?.find(b => b.definition_id === data.run.definition_id);
-    // Gates may wait in another run of the tree; a tree that cannot be read must not hide this run.
-    const tree = await treeInteractions(source, data.run).catch(() => []);
+    // Gates are read from Centurion's store and may wait in another run of the tree; a read that fails must not hide this run.
+    const gates = await treeGates(source, data.run, data.interactions).catch((): GatesView => ({ state: "error", message: "The gates of this run's tree could not be read." }));
     res.end(detail(data, Boolean(terminalSocket), runBundle && {
       label: runBundle.name + " @" + runBundle.version,
       href: bundleUrl(runBundle),
-    }, tree));
+    }, gates));
   } catch (error) {
     const code = error instanceof EngineError ? error.code : "unavailable";
     const [status, message] =
