@@ -5,6 +5,7 @@ import { isRecord, plain, runId } from "./centurion-cli.js";
 import { EngineError, mutate, operations, query, type Detail, type MutationOp } from "./engine.js";
 import { FormRefused, formData } from "./evals.js";
 import { readGates, runGates } from "./gates-data.js";
+import { gateGrant } from "./gates.js";
 import type { Source } from "./hosted.js";
 import { layout } from "./pages.js";
 
@@ -79,6 +80,19 @@ export function actorGrants(source: Source, now = Date.now()): Promise<Set<strin
   return grants;
 }
 
+/**
+ * The grants a gate card offers a form for (spec, "Per-action visibility"): those Explorer's actor holds whose operation
+ * `centuriond` lists in `welcome.ops`, among `gate.answer` and `begin` (`centurion.gate.answer`) and `steer` (`centurion.steer`).
+ * Call it only when the route exists. The review page and the POST check all of it again; this decides only what is shown.
+ */
+export async function offeredGrants(source: Source): Promise<Set<string>> {
+  const ops = await operations(source.socket, source.scope);
+  if (!ops.includes("centurion.actor.list")) return new Set();
+  const held = await actorGrants(source);
+  const offer: [string, MutationOp][] = [["gate.answer", "centurion.gate.answer"], ["begin", "centurion.gate.answer"], ["steer", "centurion.steer"]];
+  return new Set(offer.filter(([grant, op]) => held.has(grant) && ops.includes(op)).map(([grant]) => grant));
+}
+
 /** A request the route turns down before it calls `centuriond`. */
 class Refusal extends Error {
   constructor(readonly status: number, message: string) {
@@ -147,7 +161,7 @@ async function plan(source: Source, runParam: string, input: URLSearchParams, ex
     result = {
       action,
       target: interaction,
-      grant: gate.name === "spec" ? "begin" : "gate.answer",
+      grant: gateGrant(gate),
       fields: [["interaction", interaction], ["gate", gate.key], ["decision", decision], ...(reason ? [["reason", reason] as [string, string]] : [])],
       args: { target: interaction, decision, ...(reason ? { reason } : {}) },
       facts: [["Gate", gate.name], ["Interaction", interaction], ["Run", run.id], ["Decision", decision],

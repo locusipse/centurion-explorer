@@ -157,7 +157,8 @@ function PendingWork({
   activities,
   interactions,
   gates,
-}: Pick<Detail, "activities" | "interactions"> & { run: string; root: string; gates: GatesView }) {
+  offers,
+}: Pick<Detail, "activities" | "interactions"> & { run: string; root: string; gates: GatesView; offers?: ReadonlySet<string> }) {
   const views = gates.state === "ok" ? gates.views : [];
   // A question of this run that waits on a recorded gate is that gate's card; every other question renders as it always did.
   const own = new Map(views.filter((v) => v.interaction && v.gate.run_id === run).map((v) => [v.interaction!.id, v]));
@@ -169,7 +170,7 @@ function PendingWork({
       {interactions.map((item) => {
         const view = own.get(item.id);
         return view ? (
-          <GateCard key={item.id} gate={view.gate} interaction={item} root={root} />
+          <GateCard key={item.id} gate={view.gate} interaction={item} root={root} offers={offers} />
         ) : (
           <div key={item.id}>
             <h2>
@@ -185,7 +186,7 @@ function PendingWork({
         );
       })}
       {others.map(({ gate, interaction }) => (
-        <GateCard key={gate.run_id + "/" + gate.key} gate={gate} interaction={interaction} root={root} />
+        <GateCard key={gate.run_id + "/" + gate.key} gate={gate} interaction={interaction} root={root} offers={offers} />
       ))}
       {gates.state === "error" && <p className="gate-error">Gates could not be read from Centurion's store: {gates.message}</p>}
       {activities.map((group, i) => (
@@ -209,7 +210,7 @@ function PendingWork({
     </section>
   );
 }
-export function detail({ run, activities, interactions }: Detail, liveTerminals = false, bundle?: { label: string; href: string }, gates: GatesView = { state: "unconfigured" }) {
+export function detail({ run, activities, interactions }: Detail, liveTerminals = false, bundle?: { label: string; href: string }, gates: GatesView = { state: "unconfigured" }, offers?: ReadonlySet<string>) {
   return layout(
     run.id,
     <>
@@ -230,7 +231,7 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
       </form>}
       <section id="overview">
         <Status value={run.status} />
-        <PendingWork run={run.id} root={run.root_run_id} activities={activities} interactions={interactions} gates={gates} />
+        <PendingWork run={run.id} root={run.root_run_id} activities={activities} interactions={interactions} gates={gates} offers={offers} />
         <dl>
           {bundle && <><dt>Definition ID</dt><dd>{run.definition_id}</dd></>}
           <dt>Created</dt>

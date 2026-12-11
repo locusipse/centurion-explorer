@@ -96,7 +96,7 @@ function Inspector({ stage, stages, select, close }: {
     stage.input === undefined && stage.first.type === "workflow.started"
       ? runInput
       : stage.input;
-  const [pending, setPending] = useState<Pending & { gate?: Gate }>();
+  const [pending, setPending] = useState<Pending & { gate?: Gate; offers?: string[] }>();
   const prompt = pending?.prompt;
   const gate = pending?.gate;
   const interaction = stage.first.payload?.interaction_id;
@@ -106,7 +106,7 @@ function Inspector({ stage, stages, select, close }: {
     fetch(runPath + "/flow/interactions", { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) return;
-        const items: (Pending & { gate?: Gate })[] = await res.json();
+        const items: (Pending & { gate?: Gate; offers?: string[] })[] = await res.json();
         if (!controller.signal.aborted)
           setPending(items.find((i) => i.id === interaction));
       })
@@ -131,7 +131,7 @@ function Inspector({ stage, stages, select, close }: {
         </section>)}
       </section>}
       {pending && gate && (
-        <GateCard gate={gate} interaction={pending} root={mount.dataset.root ?? runId} />
+        <GateCard gate={gate} interaction={pending} root={mount.dataset.root ?? runId} offers={new Set(pending.offers ?? [])} />
       )}
       {(!retained || input !== undefined) && !(gate && input === undefined) && <><h3>Input</h3>
       {input !== undefined ? (

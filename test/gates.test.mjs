@@ -22,7 +22,7 @@ const runRecord = (id, root = id, parent = null, status = "waiting_user") => ({
   last_event_sequence: 1, created_at: "t", updated_at: "t", input: null, result: null, error: null,
 });
 const ok = (...views) => ({ state: "ok", views });
-const page = (run, interactions, gates = ok()) => detail({ run, activities: [], interactions }, false, undefined, gates);
+const page = (run, interactions, gates = ok(), offers) => detail({ run, activities: [], interactions }, false, undefined, gates, offers);
 
 test("a question joins a gate by its run and its exact reference, and by nothing else", () => {
   const g = gate("phase-0.gate-1");
@@ -127,6 +127,53 @@ test("an open gate shows its name, run, summary and the commands that answer it"
   assert.doesNotMatch(out, /Awaiting a response/);
   assert.doesNotMatch(out, /<form|<button[^>]*>(?:Approve|Reject)/);
   assert.doesNotMatch(out, /annotate/);
+});
+
+test("with the action route on, a gate card offers a form only for each grant Explorer's actor holds", () => {
+  const plan = gate("phase-1.gate-0", { run_id: "kid", name: "plan" });
+  const spec = gate("phase-0.gate-0", { run_id: "kid", answers: ["approve", "reject", "revise"], revise: true });
+  const q = question("phase-1.gate-0", "int-plan");
+  const s = question("phase-0.gate-0", "int-spec");
+  const run = runRecord("kid", "root", "root");
+  const forms = (out) => [...out.matchAll(/<form [^>]*class="(gate-[a-z]+)"/g)].map((m) => m[1]);
+  // The answer form opens the review page with GET; it carries the interaction and one button per decision the gate takes.
+  const all = page(run, [q], ok({ gate: plan, interaction: q }), new Set(["gate.answer", "steer"]));
+  assert.match(all, /<form class="gate-answer" action="\/runs\/kid\/actions" method="get">/);
+  assert.match(all, /<input type="hidden" name="action" value="gate.answer"\/><input type="hidden" name="interaction" value="int-plan"\/>/);
+  assert.match(all, /<button type="submit" value="approve" name="decision">Approve…<\/button><button type="submit" value="reject" name="decision">Reject…<\/button>/);
+  assert.match(all, /<form class="gate-steer" action="\/runs\/kid\/actions" method="get"><input type="hidden" name="action" value="steer"\/>/);
+  assert.match(all, /Steering note to the root run <code>root<\/code><textarea name="note" required=""/);
+  assert.doesNotMatch(all, /method="post"|name="nonce"/);
+  assert.doesNotMatch(all, /Explorer cannot answer a gate/);
+  // The copyable commands stay.
+  assert.match(all, /centurion gate approve int-plan/);
+  assert.deepEqual(forms(all), ["gate-answer", "gate-steer"]);
+  // The spec gate needs begin, every other gate gate.answer; steering needs steer.
+  assert.deepEqual(forms(page(run, [s], ok({ gate: spec, interaction: s }), new Set(["gate.answer"]))), []);
+  assert.deepEqual(forms(page(run, [s], ok({ gate: spec, interaction: s }), new Set(["begin"]))), ["gate-answer"]);
+  assert.deepEqual(forms(page(run, [q], ok({ gate: plan, interaction: q }), new Set(["begin", "steer"]))), ["gate-steer"]);
+  // revise is answered by a batch, not by this form.
+  assert.doesNotMatch(page(run, [s], ok({ gate: spec, interaction: s }), new Set(["begin"])), /value="revise"/);
+  // A gate that takes only approve offers only approve.
+  const only = gate("phase-1.gate-0", { run_id: "kid", name: "plan", answers: ["approve"] });
+  assert.doesNotMatch(page(run, [q], ok({ gate: only, interaction: q }), new Set(["gate.answer"])), /value="reject"/);
+  // No grant, no form, and the card says Explorer cannot answer; a gate whose question is not pending has no form either.
+  for (const offers of [undefined, new Set()]) {
+    const out = page(run, [q], ok({ gate: plan, interaction: q }), offers);
+    assert.deepEqual(forms(out), []);
+    assert.match(out, /Explorer cannot answer a gate/);
+  }
+  assert.deepEqual(forms(page(runRecord("kid", "root", "root", "running"), [], ok({ gate: plan }), new Set(["gate.answer", "steer"]))), []);
+});
+
+test("the form's values stay inert text", () => {
+  const evil = "i\"><script>alert(1)</script>";
+  const g = gate("phase-1.gate-0", { run_id: "kid", name: "plan" });
+  const q = question("phase-1.gate-0", evil);
+  const out = page(runRecord("kid", "r\"<1>", "r\"<1>"), [q], ok({ gate: g, interaction: q }), new Set(["gate.answer", "steer"]));
+  assert.doesNotMatch(out, /<script>/);
+  assert.ok(out.includes('name="interaction" value="i&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"'));
+  assert.ok(out.includes("Steering note to the root run <code>r&quot;&lt;1&gt;</code>"));
 });
 
 test("a gate in a child run names that run and steers the root", () => {
@@ -287,7 +334,7 @@ async function peer(path, runs, interactions, seen) {
   return server;
 }
 
-test("a run page shows the gates the store records across its tree, joined with the engine's pending questions, and adds no write route", { timeout: 30000 }, async () => {
+test("a run page shows the gates the store records across its tree, joined with the engine's pending questions; with actions off it offers no form and adds no write route", { timeout: 30000 }, async () => {
   const dir = await mkdtemp("/tmp/explorer-gt-");
   const socket = join(dir, "d.sock");
   const fake = await runner();
@@ -341,6 +388,8 @@ test("a run page shows the gates the store records across its tree, joined with 
     assert.match(text, /centurion gate approve int-kid/);
     assert.match(text, /centurion steer root &#x27;/);
     assert.match(text, /centurion annotate send root/);
+    // Without EXPLORER_ACTIONS=1 the card offers no form.
+    assert.doesNotMatch(text, /<form[^>]*class="gate-|<textarea/);
     assert.match(text, /<h2>Gate later<\/h2>[\s\S]*Waiting for the run/);
     assert.doesNotMatch(text, /Gate stale|Gate done|int-free|int-stale|int-foreign|A finished run/);
     // A sibling's page shows the same gate, since the tree is the unit.

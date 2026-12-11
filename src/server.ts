@@ -11,7 +11,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
-import { actionsEnabled, serveActions } from "./actions.js";
+import { actionsEnabled, offeredGrants, serveActions } from "./actions.js";
 import { DaemonKeeper, DaemonStartError, daemonSettings } from "./daemon.js";
 import { query, EngineError, type Detail, type RunPage } from "./engine.js";
 import { layout, listing, detail, flowPage, statuses, isFinal } from "./pages.js";
@@ -93,6 +93,12 @@ const local: Source = {
 };
 if (main && !policyPath && !local.socket) throw Error("Set EXPLORER_SOCKET or EXPLORER_HOSTED_CONFIG");
 const actions = actionsEnabled(process.env);
+/**
+ * The grants a gate card offers a form for: none unless the action route is on (local only, never hosted) and a pending gate is
+ * shown. A read that fails offers nothing, and the page still shows the gates and their commands.
+ */
+const gateOffers = (wanted: boolean): Promise<ReadonlySet<string>> =>
+  actions && wanted ? offeredGrants(local).catch(() => new Set<string>()) : Promise.resolve(new Set<string>());
 const port = Number(process.env.PORT ?? 4317);
 const origin = policyPath ? loadPolicy(policyPath).origin : "http://127.0.0.1:" + port;
 const host = new URL(origin).host;
@@ -436,7 +442,11 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
       const {run, interactions} = await query<Detail>(socket, scope, "run.get", {run_id: decodeURIComponent(stageInteractions[1])});
       // A question that waits on a gate the store records carries that gate; the stage panel renders it with the gate card.
       const gates = await runGates(source, run, interactions).catch(() => new Map());
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(interactions.map(item => ({ ...item, gate: gates.get(item.id) }))));
+      // With the action route on, a gated question also carries the grants its card offers a form for.
+      const offers = await gateOffers(gates.size > 0);
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(interactions.map(item => ({
+        ...item, gate: gates.get(item.id), ...(gates.has(item.id) && offers.size ? { offers: [...offers] } : {}),
+      }))));
       return;
     }
     const stageCalls = /^\/runs\/([^/]+)\/flow\/calls$/.exec(url.pathname);
@@ -565,10 +575,11 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
     const runBundle = bundles?.find(b => b.definition_id === data.run.definition_id);
     // Gates are read from Centurion's store and may wait in another run of the tree; a read that fails must not hide this run.
     const gates = await treeGates(source, data.run, data.interactions).catch((): GatesView => ({ state: "error", message: "The gates of this run's tree could not be read." }));
+    const offers = await gateOffers(gates.state === "ok" && gates.views.some(view => view.interaction));
     res.end(detail(data, Boolean(terminalSocket), runBundle && {
       label: runBundle.name + " @" + runBundle.version,
       href: bundleUrl(runBundle),
-    }, gates));
+    }, gates, offers));
   } catch (error) {
     if (held) daemon.noticed(error);
     if (error instanceof DaemonStartError) {

@@ -36,6 +36,12 @@ export type GatesView =
   | { state: "unconfigured" }
   | { state: "error"; message: string };
 
+/** The action grant that answers a gate (Centurion ADR-0101): `begin` for the spec gate, `gate.answer` for every other. */
+export const gateGrant = (gate: Pick<Gate, "name">) => (gate.name === "spec" ? "begin" : "gate.answer");
+
+/** The decisions a gate card offers a form for: those of approve and reject the gate's recorded answers include. */
+export const gateDecisions = (gate: Pick<Gate, "answers">) => ["approve", "reject"].filter((decision) => gate.answers.includes(decision));
+
 /** The fixed prompt of the engine's question for a gate (Centurion ADR-0094): the reference, not the gate's text. */
 export const gateReference = (key: string) => "centurion gate " + key;
 
@@ -69,7 +75,7 @@ export function shellQuote(word: string): string {
 }
 
 /**
- * The commands that answer a gate from a terminal. Explorer never runs them: it has no write path for gates.
+ * The commands that answer a gate from a terminal. Explorer never runs them; with the action route on it offers forms beside them.
  * `...` stands for text the person writes.
  */
 export function gateCommands(interaction: string, root: string): { label: string; command: string }[] {

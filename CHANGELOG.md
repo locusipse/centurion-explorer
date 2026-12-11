@@ -4,6 +4,9 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- With the action route on, a gate card offers the forms Explorer's actor
+  holds the grants for: answer a gate (approve or reject) and steer the root
+  run, each through the review page and `centuriond` (change P-80).
 - Explorer starts `centuriond` when no daemon answers and holds it while a
   browser connection is open (`EXPLORER_DAEMON_COMMAND`, local only; change
   P-80, Explorer ADR 0002).

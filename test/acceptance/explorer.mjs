@@ -44,7 +44,7 @@ async function localPort() {
 export async function withExplorer(
   check,
   prepare,
-  { recordingsDirectory, terminalSocket, reducedMotion, evalRunner, centurion, daemonCommand, idleExit } = {},
+  { recordingsDirectory, terminalSocket, reducedMotion, evalRunner, centurion, daemonCommand, idleExit, actions } = {},
 ) {
   const engine = process.env.CENTURION_WORKFLOW ?? "centurion-workflow";
   const firefox = process.env.FIREFOX_BIN;
@@ -89,6 +89,10 @@ export async function withExplorer(
         EXPLORER_CENTURION_DATABASE: centurion || daemonCommand ? db : "",
         EXPLORER_DAEMON_COMMAND: daemonCommand ?? "",
         EXPLORER_DAEMON_IDLE_EXIT: idleExit ?? "",
+        // The action route (Explorer ADR 0001), off unless a case asks for it.
+        EXPLORER_ACTIONS: actions ? "1" : "",
+        // A daemon Explorer starts inherits its environment, so it writes the store the commands and Explorer read.
+        ...(centurion ? { CENTURION_STORE: store } : {}),
         EXPLORER_EVAL_WORKBENCH: evalRunner ? join(dir, "workbench") : "",
         EXPLORER_EVAL_STORE: evalRunner ? join(dir, "evals") : "",
       },
