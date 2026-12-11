@@ -8,16 +8,27 @@ import { createServer } from "node:net";
 // `hello` is kept in `seen`, and every action that reached a run in `settled`.
 export const centurionOps = ["centurion.actor.list", "centurion.gate.answer", "centurion.steer", "centurion.spec.send", "centurion.spec.ready"];
 export const engineOps = ["run.get", "run.list", "bundle.list"];
+// The daemon's own operations (engine ADR-0026). A hold lives no longer than its connection; `retire()` takes the steps of
+// the engine's Retiring section: the socket file goes, open follows end with `shutdown`, new requests answer `unavailable`
+// with `retiring`, and the connections close after the drain.
+export const daemonOps = ["daemon.hold", "daemon.release", "daemon.stop", "run.follow"];
 
 export async function fakeDaemon(path, state) {
-  const world = { ops: [...engineOps, ...centurionOps], runs: [], interactions: {}, actors: [], ...state };
+  const world = { ops: [...engineOps, ...centurionOps, ...(state?.daemon ? daemonOps : [])], runs: [], interactions: {}, actors: [], ...state };
   const seen = [];
   const settled = [];
   const ledger = new Map();
   const connections = new Set();
+  const holds = [];
+  const follows = new Set();
+  let going = false;
+  let nextHold = 1;
   const server = createServer((socket) => {
     connections.add(socket);
-    socket.on("close", () => connections.delete(socket));
+    socket.on("close", () => {
+      connections.delete(socket);
+      for (let i = holds.length - 1; i >= 0; i--) if (holds[i].socket === socket) holds.splice(i, 1);
+    });
     let pending = Buffer.alloc(0);
     const send = (value) => {
       const bytes = Buffer.from(JSON.stringify(value));
@@ -38,11 +49,34 @@ export async function fakeDaemon(path, state) {
         seen.push({ op: frame.op, args: frame.args });
         const reply = (result) => send({ type: "response", id: frame.id, result });
         const fail = (code, details) => send({ type: "response", id: frame.id, error: { code, message: code, ...(details ? { details } : {}) } });
+        if (going) {
+          fail("unavailable", { reason: "retiring" });
+          continue;
+        }
         if (!world.ops.includes(frame.op)) {
           fail("unsupported");
           continue;
         }
-        if (frame.op === "run.get") {
+        if (frame.op === "daemon.hold") {
+          const id = "hold-" + nextHold++;
+          holds.push({ id, reason: frame.args?.reason, socket });
+          state?.onEvent?.({ event: "hold", hold_id: id, reason: frame.args?.reason });
+          reply({ hold_id: id });
+        } else if (frame.op === "daemon.release") {
+          const index = holds.findIndex((hold) => hold.id === frame.args?.hold_id && hold.socket === socket);
+          if (index < 0) fail("not_found");
+          else {
+            holds.splice(index, 1);
+            state?.onEvent?.({ event: "release", hold_id: frame.args.hold_id });
+            reply({ released: true });
+          }
+        } else if (frame.op === "daemon.stop") {
+          reply({ retiring: true });
+          retire();
+        } else if (frame.op === "run.follow") {
+          // Nothing more happens to the run: the follow stays open until the daemon retires or the client goes.
+          follows.add({ socket, id: frame.id });
+        } else if (frame.op === "run.get") {
           const run = world.runs.find((r) => r.id === frame.args.run_id);
           run ? reply({ run, activities: [], interactions: world.interactions[run.id] ?? [] }) : fail("not_found");
         } else if (frame.op === "run.list") reply({ runs: world.runs, next: null });
@@ -81,10 +115,27 @@ export async function fakeDaemon(path, state) {
   });
   server.listen(path);
   await once(server, "listening");
+  function retire(drainMs = 0) {
+    if (going) return Promise.resolve();
+    going = true;
+    server.close();
+    for (const { socket, id } of follows) {
+      const bytes = Buffer.from(JSON.stringify({ type: "end", id, reason: "shutdown" }));
+      const header = Buffer.alloc(4);
+      header.writeUInt32BE(bytes.length);
+      if (!socket.destroyed) socket.write(Buffer.concat([header, bytes]));
+    }
+    return new Promise((resolve) => setTimeout(() => {
+      for (const socket of connections) socket.destroy();
+      resolve();
+    }, drainMs));
+  }
   return {
     world,
     seen,
     settled,
+    holds,
+    retire,
     mutations: () => seen.filter((frame) => centurionOps.slice(1).includes(frame.op)),
     close: () => {
       for (const socket of connections) socket.destroy();

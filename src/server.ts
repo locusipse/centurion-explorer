@@ -12,6 +12,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { actionsEnabled, serveActions } from "./actions.js";
+import { DaemonKeeper, DaemonStartError, daemonSettings } from "./daemon.js";
 import { query, EngineError, type Detail, type RunPage } from "./engine.js";
 import { layout, listing, detail, flowPage, statuses, isFinal } from "./pages.js";
 import { listTerminals, readTerminal, terminalId } from "./terminal.js";
@@ -62,15 +63,6 @@ function centurionSettings(program: string | undefined, store: string | undefine
   return { program, store, ...(database ? { database } : {}) };
 }
 
-const policyPath = process.env.EXPLORER_HOSTED_CONFIG;
-const evalRunner = configuredEvalRunner();
-const local: Source = {
-  socket: process.env.EXPLORER_SOCKET ?? "",
-  scope: process.env.EXPLORER_SCOPE ?? "local",
-  terminalSocket: process.env.EXPLORER_TERMINAL_SOCKET,
-  recordings: process.env.EXPLORER_RECORDINGS_DIR,
-  centurion: centurionSettings(process.env.EXPLORER_CENTURION, process.env.EXPLORER_CENTURION_STORE, process.env.EXPLORER_CENTURION_DATABASE),
-};
 // Run as the program, the service starts; imported (by a test reading the route table), it does nothing.
 const main = (() => {
   try {
@@ -79,6 +71,26 @@ const main = (() => {
     return false;
   }
 })();
+const policyPath = process.env.EXPLORER_HOSTED_CONFIG;
+const evalRunner = configuredEvalRunner();
+// Explorer ADR 0002: with EXPLORER_DAEMON_COMMAND, in local mode only, Explorer starts the daemon when none answers and holds
+// it while a browser connection is open. Read only when run as the program, so a test importing the route table is unaffected.
+const daemon = (() => {
+  try {
+    const settings = daemonSettings(process.env);
+    return settings && new DaemonKeeper(settings);
+  } catch (error) {
+    if (main) throw error;
+    return undefined;
+  }
+})();
+const local: Source = {
+  socket: process.env.EXPLORER_SOCKET || daemon?.settings.socket || "",
+  scope: process.env.EXPLORER_SCOPE ?? "local",
+  terminalSocket: process.env.EXPLORER_TERMINAL_SOCKET,
+  recordings: process.env.EXPLORER_RECORDINGS_DIR,
+  centurion: centurionSettings(process.env.EXPLORER_CENTURION, process.env.EXPLORER_CENTURION_STORE, process.env.EXPLORER_CENTURION_DATABASE),
+};
 if (main && !policyPath && !local.socket) throw Error("Set EXPLORER_SOCKET or EXPLORER_HOSTED_CONFIG");
 const actions = actionsEnabled(process.env);
 const port = Number(process.env.PORT ?? 4317);
@@ -187,7 +199,11 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
+  // Every request in flight and every open event stream is a browser connection that holds the daemon (ADR 0002).
+  const held = daemon && !policyPath;
+  if (held) res.once("close", () => daemon.leave());
   try {
+    if (held) await daemon.enter();
     const url = new URL(req.url ?? "/", origin);
     const allowed = methods(url.pathname);
     if (!allowed.includes(req.method ?? "")) {
@@ -554,6 +570,11 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
       href: bundleUrl(runBundle),
     }, gates));
   } catch (error) {
+    if (held) daemon.noticed(error);
+    if (error instanceof DaemonStartError) {
+      res.writeHead(503).end(layout("Explorer", error.message));
+      return;
+    }
     const code = error instanceof EngineError ? error.code : "unavailable";
     const [status, message] =
       code === "not_found"
