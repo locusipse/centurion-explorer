@@ -4,6 +4,9 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- Explorer starts `centuriond` when no daemon answers and holds it while a
+  browser connection is open (`EXPLORER_DAEMON_COMMAND`, local only; change
+  P-80, Explorer ADR 0002).
 - Local Workbench evals: configure, run and compare evals (#35), and launch
   approved live evals (#36).
 - Workflow bundles: a home dashboard and installed bundle browsing (#28), the

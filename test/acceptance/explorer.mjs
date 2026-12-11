@@ -44,7 +44,7 @@ async function localPort() {
 export async function withExplorer(
   check,
   prepare,
-  { recordingsDirectory, terminalSocket, reducedMotion, evalRunner, centurion } = {},
+  { recordingsDirectory, terminalSocket, reducedMotion, evalRunner, centurion, daemonCommand, idleExit } = {},
 ) {
   const engine = process.env.CENTURION_WORKFLOW ?? "centurion-workflow";
   const firefox = process.env.FIREFOX_BIN;
@@ -71,7 +71,8 @@ export async function withExplorer(
       await once(daemon, "spawn");
       await untilReady(() => access(socket), daemon);
     };
-    await startDaemon();
+    // With `daemonCommand`, no daemon is started here: Explorer starts it on demand and holds it (Explorer ADR 0002).
+    if (!daemonCommand) await startDaemon();
     const port = await localPort(),
       origin = "http://127.0.0.1:" + port;
     web = spawn(process.execPath, ["dist/server.js"], {
@@ -85,7 +86,9 @@ export async function withExplorer(
         EXPLORER_CENTURION: centurion ?? "",
         EXPLORER_CENTURION_STORE: centurion ? store : "",
         // The engine database the store belongs to, so the program's identity check compares the right file.
-        EXPLORER_CENTURION_DATABASE: centurion ? db : "",
+        EXPLORER_CENTURION_DATABASE: centurion || daemonCommand ? db : "",
+        EXPLORER_DAEMON_COMMAND: daemonCommand ?? "",
+        EXPLORER_DAEMON_IDLE_EXIT: idleExit ?? "",
         EXPLORER_EVAL_WORKBENCH: evalRunner ? join(dir, "workbench") : "",
         EXPLORER_EVAL_STORE: evalRunner ? join(dir, "evals") : "",
       },
@@ -105,6 +108,7 @@ export async function withExplorer(
     await page.setViewport({ width: 1280, height: 900 });
     await check({
       dir,
+      db,
       cli,
       page,
       origin,
