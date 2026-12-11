@@ -229,6 +229,64 @@ test("a form is offered and a POST accepted only for an action Explorer's actor 
   }
 });
 
+test("the run page and the stage panel offer the gate and steering forms per grant, and a form opens the review page", { timeout: 60000 }, async () => {
+  const forms = (page) => [...page.matchAll(/<form class="(gate-[a-z]+)" action="([^"]+)" method="get">/g)].map((m) => m[1] + " " + m[2]);
+  const cases = [
+    { state: {}, page: ["gate-answer /runs/kid/actions", "gate-steer /runs/kid/actions", "gate-answer /runs/kid/actions", "gate-steer /runs/kid/actions"],
+      offers: ["gate.answer", "begin", "steer"] },
+    // The spec gate needs begin and the plan gate gate.answer: each card shows only the form its grant allows.
+    { state: { actors: [owner(["gate.answer"])] }, page: ["gate-answer /runs/kid/actions"], offers: ["gate.answer"] },
+    { state: { actors: [owner(["begin", "steer"])] }, page: ["gate-steer /runs/kid/actions", "gate-answer /runs/kid/actions", "gate-steer /runs/kid/actions"],
+      offers: ["begin", "steer"] },
+    { state: { actors: [owner(all, "someone-else")] }, page: [], offers: undefined },
+    // A daemon that is not centuriond offers nothing, and Explorer asks it for no grants.
+    { state: { ops: ["run.get", "run.list", "bundle.list"] }, page: [], offers: undefined },
+  ];
+  for (const { state, page: expected, offers } of cases) {
+    const web = await start(on, state);
+    try {
+      const page = await (await fetch(web.origin + "/runs/kid")).text();
+      assert.deepEqual(forms(page), expected, JSON.stringify(state));
+      if (expected.length === 0) assert.match(page, /Explorer cannot answer a gate/);
+      const stage = await (await fetch(web.origin + "/runs/kid/flow/interactions")).json();
+      for (const id of ["int-plan", "int-spec"]) assert.deepEqual(stage.find((i) => i.id === id).offers, offers, JSON.stringify(state));
+      if (state.ops) assert.ok(!web.daemon.seen.some((frame) => frame.op.startsWith("centurion.")));
+      assert.deepEqual(web.daemon.mutations(), []);
+    } finally {
+      await web.close();
+    }
+  }
+  // The answer form, submitted as the browser would (its hidden fields and the button pressed), opens the review page.
+  const web = await start(on);
+  try {
+    const page = await (await fetch(web.origin + "/runs/kid")).text();
+    const card = page.slice(page.indexOf('data-gate="plan"'));
+    const answer = card.slice(card.indexOf('<form class="gate-answer"'), card.indexOf("</form>"));
+    const fields = Object.fromEntries([...answer.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"\/>/g)].map((m) => [m[1], m[2]]));
+    const review = await fetch(web.origin + "/runs/kid/actions?" + form({ ...fields, reason: "", decision: "reject" }));
+    assert.equal(review.status, 200);
+    const text = await review.text();
+    assert.ok(text.includes("<dt>Interaction</dt><dd><code>int-plan</code>"));
+    assert.ok(text.includes("<dt>Decision</dt><dd><code>reject</code>"));
+    const steer = await fetch(web.origin + "/runs/kid/actions?" + form({ action: "steer", note: "look again" }));
+    assert.equal(steer.status, 200);
+    assert.ok((await steer.text()).includes("<dt>Root run</dt><dd><code>root</code>"));
+    assert.deepEqual(web.daemon.mutations(), []);
+  } finally {
+    await web.close();
+  }
+  // With actions off, the same daemon and grants give no form and no offers.
+  const off = await start({});
+  try {
+    assert.deepEqual(forms(await (await fetch(off.origin + "/runs/kid")).text()), []);
+    const stage = await (await fetch(off.origin + "/runs/kid/flow/interactions")).json();
+    assert.ok(stage.every((item) => item.offers === undefined));
+    assert.ok(!off.daemon.seen.some((frame) => frame.op.startsWith("centurion.")));
+  } finally {
+    await off.close();
+  }
+});
+
 test("without the operation in welcome.ops, for a run the scope cannot read, or for actions not offered, nothing is sent", { timeout: 30000 }, async () => {
   const gateAnswer = { action: "gate.answer", interaction: "int-plan", gate: "phase-1.gate-0", decision: "approve", nonce: "a".repeat(32) };
   // A daemon that is not centuriond lists none of Centurion's operations.
