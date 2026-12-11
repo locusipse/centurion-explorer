@@ -2,6 +2,7 @@ import { layout } from "./pages.js";
 import { annotateCommands } from "./gates.js";
 import { conductorView, specLines, type ConductorView, type Pinned, type SpecRead, type SpecVersion } from "./spec-data.js";
 import { groupByWriter, type Entry, type WorkspaceView } from "./workspace-data.js";
+import { atQuery, type At, type FileRead, type LiveTree, type TreeRead, type VersionTree, type WorkspaceFile } from "./workspace-live.js";
 
 const runUrl = (id: string) => "/runs/" + encodeURIComponent(id);
 const pageUrl = (view: { run: string }) => runUrl(view.run) + "/workspace";
@@ -436,8 +437,254 @@ function Spec({ read, view, offers }: { read: SpecRead; view: WorkspaceView; off
   );
 }
 
+/** The live part of the page (Explorer ADR 0003): present only when the daemon lists Centurion's workspace operations. */
+export interface LivePart {
+  /** The tree the daemon gave, live or at the version `at` names. */
+  tree: TreeRead;
+  at?: At;
+}
+
+const fileUrl = (run: string, path: string, at?: At) =>
+  runUrl(run) + "/workspace/file?" + new URLSearchParams({ path, ...(at ? { at: atQuery(at) } : {}) });
+const versionUrl = (run: string, at?: At) => pageUrl({ run }) + (at ? "?" + new URLSearchParams({ at: atQuery(at) }) : "") + "#files-title";
+
+const liveKinds: Record<string, string> = { file: "File", symlink: "Symbolic link", missing: "Deleted (tracked)" };
+
+/** Why the daemon gave no tree or no file: each refusal is a note on the page (Explorer ADR 0003 section 5). */
+export function refusalNote(refused: { code: string; reason?: string; size?: number; message: string }, what: "file" | "tree" = "file") {
+  switch (refused.reason) {
+    case "path_refused":
+      return "This path is refused: it is empty, absolute, longer than 1,024 bytes, holds a NUL, or has a . or .. segment.";
+    case "outside_worktree":
+      return "This path leads out of the run's worktree, so the daemon does not serve it.";
+    case "target_refused":
+      return "This path leads to a file the workspace does not show, such as an ignored file or git's own files.";
+    case "not_a_file":
+      return "This path is not a regular file.";
+    case "too_large":
+      return "This file is larger than 1 MiB" + (refused.size !== undefined ? " (" + refused.size + " bytes)" : "") + ", and the daemon serves no file that large.";
+    case "at":
+    case "conductor_required":
+      return "The daemon could not open the workspace at this spec version (" + refused.reason + ").";
+  }
+  if (refused.code === "not_found") return what === "file" ? "This file is not in the workspace." : "The daemon has no workspace for this run.";
+  if (refused.code === "refused") return refused.message;
+  return "The daemon did not give the " + what + ": " + refused.code + (refused.reason ? " (" + refused.reason + ")" : "") + ".";
+}
+
+/** The spec versions the Spec section reads, as links that open the workspace at each one. */
+function Versions({ view, at }: { view: WorkspaceView; at?: At }) {
+  const spec = view.spec;
+  const conductors = spec?.state === "ok" ? spec.history.conductors.filter((each) => each.versions.length > 0) : [];
+  if (!conductors.length) return null;
+  const several = conductors.length > 1;
+  return (
+    <nav aria-label="Spec versions" className="workspace-versions">
+      <p>Open the workspace as it stood at a recorded spec version, or live:</p>
+      <ul>
+        <li>{at ? <a href={versionUrl(view.run)}>Live</a> : <strong aria-current="page">Live</strong>}</li>
+        {conductors.flatMap((held) =>
+          held.versions.map((version) => {
+            const here = at?.conductor === held.conductor_run_id && at.revision === version.revision;
+            const label = "Revision " + version.revision + (several ? " of conductor " + held.conductor_run_id : "") + ", " + when(version.recorded_at_ms);
+            const target = { conductor: held.conductor_run_id, revision: version.revision };
+            return (
+              <li key={held.conductor_run_id + "/" + version.revision} data-version={atQuery(target)}>
+                {here ? <strong aria-current="page">{label}</strong> : <a href={versionUrl(view.run, target)}>{label}</a>}
+              </li>
+            );
+          }),
+        )}
+      </ul>
+    </nav>
+  );
+}
+
+function LiveFiles({ tree, run }: { tree: LiveTree; run: string }) {
+  return (
+    <div className="live-tree" data-watch={runUrl(run) + "/workspace/events"} data-files={runUrl(run) + "/workspace/file"} data-state={tree.state}>
+      <p role="status" className="live-status">
+        {tree.state === "no_worktree" ? "The run has no worktree yet." : "The files of the run's worktree when the page was read."}
+      </p>
+      {tree.truncated && (
+        <p role="note" className="workspace-note">The worktree has more than 10,000 files; the first 10,000 are listed.</p>
+      )}
+      <div className="scroll">
+        <table aria-label="Workspace files">
+          <thead>
+            <tr>
+              <th>Path</th>
+              <th>Kind</th>
+              <th>Size</th>
+              <th>Git</th>
+            </tr>
+          </thead>
+          <tbody className="live-files">
+            {tree.files.map((entry) => (
+              <tr key={entry.path} data-path={entry.path} data-size={entry.size} data-kind={entry.kind} data-tracked={String(entry.tracked)}
+                data-cut={entry.path_truncated ? "" : undefined}>
+                <td className="mono">
+                  {entry.kind === "missing" || entry.path_truncated ? (
+                    entry.path + (entry.path_truncated ? " (path cut)" : "")
+                  ) : (
+                    <a href={fileUrl(run, entry.path)}>{entry.path}</a>
+                  )}
+                </td>
+                <td>{liveKinds[entry.kind]}</td>
+                <td>{entry.kind === "missing" ? "" : entry.size}</td>
+                <td>{entry.tracked ? "Tracked" : "Untracked"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="live-empty" hidden={tree.files.length > 0}>No files are listed.</p>
+      <script type="module" src="/workspace-watch.js" />
+    </div>
+  );
+}
+
+const baseNotes: Record<VersionTree["base_tree"], string | undefined> = {
+  git: undefined,
+  not_recorded:
+    "The snapshot's base commit is no longer in the repository, so only the spec file and the files the snapshot lists are known.",
+  none: "No workspace snapshot was recorded before this version, so only the spec file is known.",
+};
+
+function VersionFiles({ tree, run, at }: { tree: VersionTree; run: string; at: At }) {
+  return (
+    <div className="version-tree" data-at={atQuery(at)}>
+      <p>
+        The workspace as it stood at revision {tree.at.revision} of <span className="mono">{tree.at.spec_path}</span>, recorded{" "}
+        {when(tree.at.recorded_at_ms)} by conductor <a href={runUrl(tree.at.conductor_run_id)} className="mono">{tree.at.conductor_run_id}</a>.
+      </p>
+      {tree.snapshot ? (
+        <p>
+          From the snapshot <span className="mono">{tree.snapshot.key}</span> of run{" "}
+          <a href={runUrl(tree.snapshot.writer_run_id)} className="mono">{tree.snapshot.writer_run_id}</a>, recorded{" "}
+          {when(tree.snapshot.recorded_at_ms)}, on base commit <span className="mono">{tree.snapshot.base_commit}</span>.
+          {tree.snapshot.truncated && " It was cut at a size limit, so only the spec file's bytes are recorded."}
+        </p>
+      ) : null}
+      {baseNotes[tree.base_tree] && <p role="note" className="workspace-note">{baseNotes[tree.base_tree]}</p>}
+      {tree.truncated && <p role="note" className="workspace-note">More than 10,000 files; the first 10,000 are listed.</p>}
+      <div className="scroll">
+        <table aria-label="Workspace files at this version">
+          <thead>
+            <tr>
+              <th>Path</th>
+              <th>Kind</th>
+              <th>Size</th>
+              <th>Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tree.files.map((entry) => (
+              <tr key={entry.path} data-path={entry.path}>
+                <td className="mono">
+                  {entry.path_truncated ? entry.path + " (path cut)" : <a href={fileUrl(run, entry.path, at)}>{entry.path}</a>}
+                  {entry.path === tree.at.spec_path && " (spec)"}
+                </td>
+                <td>{liveKinds[entry.kind]}</td>
+                <td>{entry.size ?? "not recorded"}</td>
+                <td>{entry.change === null ? "" : statusNames[entry.change] ?? entry.change}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** The live tree, or the tree at a spec version, read from `centuriond` (Explorer ADR 0003). Reads nothing from disk. */
+function Files({ live, view }: { live: LivePart; view: WorkspaceView }) {
+  const { tree, at } = live;
+  return (
+    <section aria-labelledby="files-title" className="workspace-files">
+      <h2 id="files-title">{at ? "Files at revision " + at.revision : "Files"}</h2>
+      <p>
+        Read from the daemon, which confines every path to the run tree's worktree and shows no ignored file. Paths and contents
+        come from an agent's files and may be untrusted.
+      </p>
+      <Versions view={view} at={at} />
+      {tree.state === "refused" ? (
+        <p role="note" className="workspace-note">{refusalNote(tree, "tree")}</p>
+      ) : tree.tree.state === "at_version" ? (
+        at ? <VersionFiles tree={tree.tree} run={view.run} at={at} /> : null
+      ) : (
+        <LiveFiles tree={tree.tree} run={view.run} />
+      )}
+    </section>
+  );
+}
+
+const fileNotes: Record<string, string> = {
+  not_recorded:
+    "Not recorded: the snapshot for this version was cut at a size limit, the change is not in its diff, or the commit it needs is gone, so these bytes are not known.",
+  no_snapshot: "No snapshot: no workspace snapshot was recorded before this version, so only the spec file's bytes are known.",
+};
+
+function Contents({ file }: { file: Extract<WorkspaceFile, { bytes: number }> }) {
+  return (
+    <>
+      <dl>
+        <dt>Size</dt>
+        <dd>{file.bytes} bytes</dd>
+        <dt>SHA-256</dt>
+        <dd className="mono">{file.sha256}</dd>
+      </dl>
+      {file.encoding === "binary" ? (
+        <p role="note" className="workspace-note">This file is not text. Explorer shows its size and digest only.</p>
+      ) : (
+        <pre className="workspace-file" tabIndex={0} aria-label="Contents">{file.text}</pre>
+      )}
+    </>
+  );
+}
+
+/** One file of a run's workspace, live or at a spec version, with the state the daemon gives it. */
+export function workspaceFilePage(run: string, path: string, at: At | undefined, read: FileRead) {
+  const back = versionUrl(run, at);
+  let body;
+  if (read.state === "refused") body = <p role="note" className="workspace-note">{refusalNote(read)}</p>;
+  else {
+    const { file } = read;
+    body = (
+      <>
+        <p className="file-state" data-state={file.state}>
+          {file.state === "live"
+            ? "Live: the file as it is in the worktree now."
+            : file.state === "exact"
+              ? file.source === "spec_version"
+                ? "Exact: the text of the spec the store recorded for this version."
+                : "Exact: the file as git holds it at the snapshot's commit."
+              : file.state === "diff_only"
+                ? "Diff only: a change that was not committed. The snapshot recorded its diff, not its bytes."
+                : fileNotes[file.state]}
+        </p>
+        {file.path_truncated && <p role="note" className="workspace-note">The path was cut at 1,024 bytes.</p>}
+        {"bytes" in file ? <Contents file={file} /> : file.state === "diff_only" ? <Diff text={file.diff} /> : null}
+      </>
+    );
+  }
+  return layout(
+    "Workspace file",
+    <>
+      <a href={back}>← Workspace</a>
+      <h1>Workspace file</h1>
+      <p className="mono workspace-path">{path}</p>
+      <p>
+        {at ? "At revision " + at.revision + " of conductor " + at.conductor + ". " : ""}Run <a href={runUrl(run)} className="mono">{run}</a>.
+        Contents come from an agent's files and may be untrusted.
+      </p>
+      {body}
+    </>,
+  );
+}
+
 /** A run's workspace: the snapshots Centurion's store holds for its root run, and the spec record. Reads nothing from disk. */
-export function workspacePage(view: WorkspaceView, chosen: Entry | undefined, offers: ReadonlySet<string> = new Set()) {
+export function workspacePage(view: WorkspaceView, chosen: Entry | undefined, offers: ReadonlySet<string> = new Set(), live?: LivePart) {
   const read = view.snapshots;
   const entries = read.state === "ok" ? read.value : [];
   return layout(
@@ -451,9 +698,12 @@ export function workspacePage(view: WorkspaceView, chosen: Entry | undefined, of
           Part of the run tree of <a href={runUrl(view.root)}>{view.root}</a>.
         </p>
       )}
+      {live && <Files live={live} view={view} />}
       <p>
-        This is what Centurion's store recorded of the run tree's workspace snapshots, not a live view of its files. Text in
-        a snapshot comes from the agent's files and may be untrusted.
+        {live
+          ? "The snapshots below are what Centurion's store recorded of the run tree's workspace."
+          : "This is what Centurion's store recorded of the run tree's workspace snapshots, not a live view of its files."}{" "}
+        Text in a snapshot comes from the agent's files and may be untrusted.
       </p>
       {view.spec && <Spec read={view.spec} view={view} offers={offers} />}
       {read.state === "unconfigured" ? (

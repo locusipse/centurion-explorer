@@ -12,9 +12,17 @@ export const engineOps = ["run.get", "run.list", "bundle.list"];
 // the engine's Retiring section: the socket file goes, open follows end with `shutdown`, new requests answer `unavailable`
 // with `retiring`, and the connections close after the drain.
 export const daemonOps = ["daemon.hold", "daemon.release", "daemon.stop", "run.follow"];
+// Centurion's workspace reads (Centurion ADR-0103), served when the state has `workspace`: `tree(args)` and `file(args)` give
+// `{ result }` or `{ error: { code, details } }`, and `watch(args)` gives the same with `events`, the first events of a watch.
+// `emit(event)` sends one more event to every open watch, and `endWatches(reason)` ends them.
+export const workspaceOps = ["centurion.workspace.tree", "centurion.workspace.file", "centurion.workspace.watch"];
 
 export async function fakeDaemon(path, state) {
-  const world = { ops: [...engineOps, ...centurionOps, ...(state?.daemon ? daemonOps : [])], runs: [], interactions: {}, actors: [], ...state };
+  const world = {
+    ops: [...engineOps, ...centurionOps, ...(state?.daemon ? daemonOps : []), ...(state?.workspace ? workspaceOps : [])],
+    runs: [], interactions: {}, actors: [], ...state,
+  };
+  const watches = new Set();
   const seen = [];
   const settled = [];
   const ledger = new Map();
@@ -76,6 +84,18 @@ export async function fakeDaemon(path, state) {
         } else if (frame.op === "run.follow") {
           // Nothing more happens to the run: the follow stays open until the daemon retires or the client goes.
           follows.add({ socket, id: frame.id });
+        } else if (frame.op === "centurion.workspace.tree" || frame.op === "centurion.workspace.file") {
+          const answer = world.workspace[frame.op.slice("centurion.workspace.".length)](frame.args);
+          answer.error ? fail(answer.error.code, answer.error.details) : reply(answer.result);
+        } else if (frame.op === "centurion.workspace.watch") {
+          const answer = world.workspace.watch(frame.args);
+          if (answer.error) fail(answer.error.code, answer.error.details);
+          else {
+            const watch = { socket, id: frame.id };
+            watches.add(watch);
+            socket.on("close", () => watches.delete(watch));
+            for (const data of answer.events) send({ type: "event", id: frame.id, data });
+          }
         } else if (frame.op === "run.get") {
           const run = world.runs.find((r) => r.id === frame.args.run_id);
           run ? reply({ run, activities: [], interactions: world.interactions[run.id] ?? [] }) : fail("not_found");
@@ -129,7 +149,7 @@ export async function fakeDaemon(path, state) {
     if (going) return Promise.resolve();
     going = true;
     server.close();
-    for (const { socket, id } of follows) {
+    for (const { socket, id } of [...follows, ...watches]) {
       const bytes = Buffer.from(JSON.stringify({ type: "end", id, reason: "shutdown" }));
       const header = Buffer.alloc(4);
       header.writeUInt32BE(bytes.length);
@@ -140,9 +160,21 @@ export async function fakeDaemon(path, state) {
       resolve();
     }, drainMs));
   }
+  const toWatch = ({ socket, id }, value) => {
+    const bytes = Buffer.from(JSON.stringify({ ...value, id }));
+    const header = Buffer.alloc(4);
+    header.writeUInt32BE(bytes.length);
+    if (!socket.destroyed) socket.write(Buffer.concat([header, bytes]));
+  };
   return {
     world,
     seen,
+    watching: () => watches.size,
+    emit: (data) => { for (const watch of watches) toWatch(watch, { type: "event", data }); },
+    endWatches: (reason) => {
+      for (const watch of watches) toWatch(watch, { type: "end", reason, cursor: 0 });
+      watches.clear();
+    },
     settled,
     holds,
     retire,

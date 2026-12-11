@@ -52,10 +52,18 @@ function frame(value: unknown) {
   return Buffer.concat([header, body]);
 }
 
-/** The engine's read operations Explorer uses, and Centurion's one read of its actors (Centurion ADR-0101). */
+/**
+ * The engine's read operations Explorer uses, Centurion's one read of its actors (Centurion ADR-0101), and Centurion's three
+ * reads of a run's workspace (Centurion ADR-0103, Explorer ADR 0003): two answers and one stream.
+ */
 export const readOps = [
   "bundle.list", "bundle.get", "run.list", "run.get", "run.effects", "run.follow", "centurion.actor.list",
+  "centurion.workspace.tree", "centurion.workspace.file", "centurion.workspace.watch",
 ] as const;
+/** The read operations that answer with a stream of `event` frames and one `end`, not one `response`. */
+export const streamOps = ["run.follow", "centurion.workspace.watch"] as const;
+export type StreamOp = (typeof streamOps)[number];
+const streams = new Set<string>(streamOps);
 /**
  * Centurion's write operations on `centuriond` (Centurion ADR-0102). Only the action module sends them (Explorer ADR 0001
  * section 6): the read client below refuses each of them before it writes to the socket.
@@ -119,7 +127,8 @@ async function* exchange(
           }
           if (!msg.ops.includes(op)) throw new EngineError("unsupported", op);
           ready = true;
-          if (op === "run.follow") clearTimeout(timeout);
+          // A stream stays open as long as the caller reads it; only the handshake and one-answer reads time out.
+          if (streams.has(op)) clearTimeout(timeout);
           socket.write(frame({ type: "request", id: 1, op, args }));
         } else if (ready && msg.id === 1) {
           yield msg;
@@ -149,7 +158,7 @@ export async function* messages(
 export async function query<T>(
   path: string,
   scope: string,
-  op: Exclude<ReadOp, "run.follow">,
+  op: Exclude<ReadOp, StreamOp>,
   args: object,
 ): Promise<T> {
   readOnly(op);
