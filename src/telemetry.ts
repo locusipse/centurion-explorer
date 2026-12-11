@@ -8,8 +8,10 @@ import { monitorEventLoopDelay, performance, type IntervalHistogram } from "node
  * `/v1/metrics` and `/v1/logs` below `OTEL_EXPORTER_OTLP_ENDPOINT`, batched every second, as service `centurion-explorer`.
  * The rules for when and where it is sent are engine ADR-0104's: on only when the endpoint is set (and `OTEL_SDK_DISABLED` is
  * not `true`); an `https` or non-loopback endpoint is refused, logged once, unless `CENTURION_OTLP_ALLOW_REMOTE=1`; at most
- * once, a failed post dropped. No OpenTelemetry npm package is used. Until `start` is called with an endpoint, every call here
- * does nothing and nothing is sent.
+ * once, a failed post dropped. No OpenTelemetry npm package is used. Until `start` is called with an endpoint, nothing is sent.
+ *
+ * The measurements page (EX24, Explorer ADR 0004 decision 5, proposed) reads the same instruments over the last five minutes,
+ * kept in the process once `measure` is called, whether or not export is on. With neither, every call here does nothing.
  */
 
 export type Level = "trace" | "debug" | "info" | "warn" | "error" | "critical";
@@ -100,6 +102,47 @@ interface Sum { name: string; unit: string; fields: Fields; value: number }
 interface LogRecord { time: bigint; level: Level; component: string; message: string; fields: Fields; traceId?: string; spanId?: string }
 interface FinishedSpan { span: Span; end: bigint }
 
+/** One sample of the process gauges: its time (nanoseconds, the exported point's time), heap and RSS in bytes, lag in ms. */
+export interface Sample { time: bigint; heap: number; rss: number; lag: number }
+
+/** One route's `http.server.duration` over the window: requests and the 95th percentile in ms (see `percentile95`). */
+export interface RouteLatency { route: string; count: number; p95: number }
+
+/** What the measurements page shows: the window's aggregates of the exported instruments. */
+export interface Measurements {
+  /** The open server-sent event streams now (`explorer.sse.open`). */
+  streams: number;
+  /** Per route template, by name. */
+  routes: RouteLatency[];
+  /** The last sample of the process gauges, and the peak of each over the window. */
+  latest?: Sample;
+  peak?: { heap: number; rss: number; lag: number };
+}
+
+/** How far back the measurements page looks (Explorer ADR 0004 decision 5): five minutes, in slots of ten seconds. */
+export const windowMs = 5 * 60_000;
+const slotMs = 10_000;
+
+/** The instrument the page reads per route, and the attribute it groups by. */
+const routeInstrument = "http.server.duration";
+const routeAttribute = "http.route";
+
+/**
+ * The 95th percentile of a histogram in the exported buckets (`bucketBounds`): the upper bound of the bucket that holds it,
+ * or the largest value recorded when that is smaller or the percentile falls past the last bound.
+ */
+export function percentile95(buckets: readonly number[], count: number, max: number) {
+  const rank = Math.ceil(0.95 * count);
+  let seen = 0;
+  for (let i = 0; i < bucketBounds.length; i++) {
+    seen += buckets[i];
+    if (seen >= rank) return Math.min(bucketBounds[i], max);
+  }
+  return max;
+}
+
+interface Slot { start: number; routes: Map<string, { count: number; max: number; buckets: number[] }> }
+
 /** How a batch leaves the process: `fetch` by default; tests replace it. Resolves to the HTTP status. */
 export type Send = (url: string, body: string) => Promise<number>;
 
@@ -147,6 +190,9 @@ export class Telemetry {
   private logs: LogRecord[] = [];
   private lastFailure = 0;
   private sending?: Promise<void>;
+  private measuring = false;
+  private slots: Slot[] = [];
+  private samples: (Sample & { at: number })[] = [];
 
   /** Whether export is on. */
   get on() {
@@ -166,9 +212,30 @@ export class Telemetry {
     if (settings.state !== "on" || this.settings) return;
     this.settings = { endpoint: settings.endpoint, service: settings.service };
     if (options.send) this.send = options.send;
-    this.loop = monitorEventLoopDelay({ resolution: 10 });
-    this.loop.enable();
-    this.timer = setInterval(() => void this.flush(), options.intervalMs ?? 1000);
+    this.tickEvery(options.intervalMs ?? 1000);
+  }
+
+  /**
+   * Keeps the last five minutes of the instruments in the process for the measurements page (EX24): the route durations,
+   * the open streams and a sample of the process gauges every interval. Exports nothing by itself.
+   */
+  measure(options: { intervalMs?: number } = {}) {
+    if (this.measuring) return;
+    this.measuring = true;
+    this.tickEvery(options.intervalMs ?? 1000);
+  }
+
+  /** One timer samples the process and, when export is on, posts the batch that carries that sample. */
+  private tickEvery(intervalMs: number) {
+    if (!this.loop) {
+      this.loop = monitorEventLoopDelay({ resolution: 10 });
+      this.loop.enable();
+    }
+    clearInterval(this.timer);
+    this.timer = setInterval(() => {
+      const sample = this.takeSample();
+      if (this.settings) void this.flush(sample);
+    }, intervalMs);
     this.timer.unref();
   }
 
@@ -178,11 +245,14 @@ export class Telemetry {
     this.timer = undefined;
     await this.flush();
     this.loop?.disable();
+    this.loop = undefined;
     this.settings = undefined;
+    this.measuring = false;
   }
 
   /** Records one value of a histogram, such as a duration in milliseconds. */
   record(name: string, unit: string, value: number, fields: Fields = {}) {
+    if (this.measuring && name === routeInstrument) this.window(String(fields[routeAttribute] ?? "unmatched"), value);
     if (!this.on) return;
     const id = key(name, fields);
     let h = this.histograms.get(id);
@@ -200,7 +270,7 @@ export class Telemetry {
 
   /** Adds to an up-down counter, such as the open event streams. */
   add(name: string, unit: string, delta: number, fields: Fields = {}) {
-    if (!this.on) return;
+    if (!this.on && !this.measuring) return;
     const id = key(name, fields);
     const sum = this.sums.get(id) ?? { name, unit, fields: { ...fields }, value: 0 };
     sum.value += delta;
@@ -240,34 +310,102 @@ export class Telemetry {
     queue.push(item);
   }
 
-  private sample(now: bigint) {
+  /** Adds one route duration to the window's current slot. */
+  private window(route: string, value: number) {
+    const now = Date.now();
+    let slot = this.slots.at(-1);
+    if (!slot || now - slot.start >= slotMs) {
+      slot = { start: now - (now % slotMs), routes: new Map() };
+      this.slots.push(slot);
+      this.prune(now);
+    }
+    let entry = slot.routes.get(route);
+    if (!entry) {
+      entry = { count: 0, max: -Infinity, buckets: new Array(bucketBounds.length + 1).fill(0) };
+      slot.routes.set(route, entry);
+    }
+    entry.count++;
+    entry.max = Math.max(entry.max, value);
+    const bucket = bucketBounds.findIndex((bound) => value <= bound);
+    entry.buckets[bucket === -1 ? bucketBounds.length : bucket]++;
+  }
+
+  private prune(now: number) {
+    while (this.slots.length && this.slots[0].start + slotMs <= now - windowMs) this.slots.shift();
+    while (this.samples.length && this.samples[0].at <= now - windowMs) this.samples.shift();
+  }
+
+  /** Samples the process gauges; the event-loop lag is the longest delay since the last sample. Kept when measuring. */
+  private takeSample(): Sample {
     const memory = process.memoryUsage();
     const loop = this.loop;
     const lag = loop && loop.count > 0 ? loop.max / 1e6 : 0;
     loop?.reset();
+    const sample = { time: nowNs(), heap: memory.heapUsed, rss: memory.rss, lag };
+    if (this.measuring) {
+      const at = Date.now();
+      this.samples.push({ ...sample, at });
+      this.prune(at);
+    }
+    return sample;
+  }
+
+  /** The window's aggregates for the measurements page; empty until `measure` is called. */
+  measurements(): Measurements {
+    this.prune(Date.now());
+    const routes = new Map<string, { count: number; max: number; buckets: number[] }>();
+    for (const slot of this.slots)
+      for (const [route, entry] of slot.routes) {
+        const total = routes.get(route) ?? { count: 0, max: -Infinity, buckets: new Array(bucketBounds.length + 1).fill(0) };
+        total.count += entry.count;
+        total.max = Math.max(total.max, entry.max);
+        entry.buckets.forEach((n, i) => (total.buckets[i] += n));
+        routes.set(route, total);
+      }
+    const latest = this.samples.at(-1);
+    return {
+      streams: this.sums.get(key("explorer.sse.open", {}))?.value ?? 0,
+      routes: [...routes].sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([route, { count, max, buckets }]) => ({ route, count, p95: percentile95(buckets, count, max) })),
+      ...(latest ? {
+        latest: { time: latest.time, heap: latest.heap, rss: latest.rss, lag: latest.lag },
+        peak: {
+          heap: Math.max(...this.samples.map((s) => s.heap)),
+          rss: Math.max(...this.samples.map((s) => s.rss)),
+          lag: Math.max(...this.samples.map((s) => s.lag)),
+        },
+      } : {}),
+    };
+  }
+
+  private gauges(sample: Sample) {
     return [
-      { name: "explorer.eventloop.lag", unit: "ms", value: lag, double: true },
-      { name: "process.memory.heap", unit: "By", value: memory.heapUsed, double: false },
-      { name: "process.memory.rss", unit: "By", value: memory.rss, double: false },
+      { name: "explorer.eventloop.lag", unit: "ms", value: sample.lag, double: true },
+      { name: "process.memory.heap", unit: "By", value: sample.heap, double: false },
+      { name: "process.memory.rss", unit: "By", value: sample.rss, double: false },
     ].map(({ name, unit, value, double }) => ({
       name, unit,
-      gauge: { dataPoints: [{ timeUnixNano: String(now), ...(double ? { asDouble: value } : { asInt: String(Math.round(value)) }) }] },
+      gauge: { dataPoints: [{ timeUnixNano: String(sample.time), ...(double ? { asDouble: value } : { asInt: String(Math.round(value)) }) }] },
     }));
   }
 
-  /** Builds and posts one batch of each signal. At most once: a post that fails is dropped and reported at most once a minute. */
-  flush(): Promise<void> {
+  /**
+   * Builds and posts one batch of each signal, with `sample` as the gauges (a new one when none is given). At most once: a
+   * post that fails is dropped and reported at most once a minute.
+   */
+  flush(sample?: Sample): Promise<void> {
     if (!this.settings) return Promise.resolve();
+    const gauges = sample ?? this.takeSample();
     // One batch at a time; a flush asked for while one is in flight waits for it and sends the next.
     const previous = this.sending ?? Promise.resolve();
-    const next = previous.then(() => this.post()).finally(() => {
+    const next = previous.then(() => this.post(gauges)).finally(() => {
       if (this.sending === next) this.sending = undefined;
     });
     this.sending = next;
     return next;
   }
 
-  private async post() {
+  private async post(sample: Sample) {
     const settings = this.settings;
     if (!settings) return;
     const now = nowNs();
@@ -301,7 +439,7 @@ export class Telemetry {
       metrics.push({ name, unit: series[0].unit, sum: { aggregationTemporality: 2, isMonotonic: false, dataPoints: series.map((s) => ({
         attributes: attributes(s.fields), startTimeUnixNano: start, timeUnixNano: time, asInt: String(s.value),
       })) } });
-    metrics.push(...this.sample(now));
+    metrics.push(...this.gauges(sample));
     bodies.push(["/v1/metrics", { resourceMetrics: [{ resource, scopeMetrics: [{ scope, metrics }] }] }]);
 
     const logs = this.logs;

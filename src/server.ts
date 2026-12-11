@@ -16,6 +16,7 @@ import { DaemonKeeper, DaemonStartError, daemonSettings } from "./daemon.js";
 import { query, EngineError, failedOperation, type Detail, type RunPage } from "./engine.js";
 import { performance } from "node:perf_hooks";
 import { exportSettings, SpanKind, streamOpened, telemetry } from "./telemetry.js";
+import { measurementsPage } from "./measurements.js";
 import { layout, listing, detail, flowPage, statuses, isFinal } from "./pages.js";
 import { listTerminals, readTerminal, terminalId } from "./terminal.js";
 import { endedTerminalPage, terminalList, terminalPage } from "./terminal-view.js";
@@ -190,6 +191,7 @@ export const routes: readonly { name: string; template: string; pattern: RegExp;
   { name: "overview", template: "/", pattern: /^\/$/, example: "/" },
   { name: "runs", template: "/runs", pattern: /^\/runs$/, example: "/runs" },
   { name: "compare", template: "/compare", pattern: /^\/compare$/, example: "/compare" },
+  { name: "measurements", template: "/telemetry", pattern: /^\/telemetry$/, example: "/telemetry" },
   { name: "run", template: "/runs/:id", pattern: /^\/runs\/[^/]+$/, example: "/runs/r1" },
 ];
 
@@ -273,6 +275,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
     const action = /^\/runs\/([^/]+)\/actions$/.exec(url.pathname);
     if (actions && action) {
       await serveActions(req, res, url, origin, local, decodeURIComponent(action[1]));
+      return;
+    }
+    // The measurements page (EX24, Explorer ADR 0004 decision 5, proposed): local mode only; hosted, it does not exist.
+    if (url.pathname === "/telemetry") {
+      if (policyPath) throw new EngineError("not_found", "Unknown page");
+      res.end(measurementsPage(telemetry.measurements(), telemetry.on));
       return;
     }
     let source = local;
@@ -694,6 +702,8 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
 if (main) {
   // Explorer ADR 0004: export only with OTEL_EXPORTER_OTLP_ENDPOINT, loopback unless CENTURION_OTLP_ALLOW_REMOTE=1.
   telemetry.start(exportSettings(process.env));
+  // Local mode keeps the last five minutes of the same instruments for `GET /telemetry`, whether or not export is on.
+  if (!policyPath) telemetry.measure();
   if (telemetry.on)
     for (const signal of ["SIGTERM", "SIGINT"] as const)
       process.once(signal, () => {
