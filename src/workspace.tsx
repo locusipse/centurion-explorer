@@ -1,6 +1,6 @@
 import { layout } from "./pages.js";
 import { annotateCommands } from "./gates.js";
-import { conductorView, specLines, type ConductorView, type Pinned, type SpecRead } from "./spec-data.js";
+import { conductorView, specLines, type ConductorView, type Pinned, type SpecRead, type SpecVersion } from "./spec-data.js";
 import { groupByWriter, type Entry, type WorkspaceView } from "./workspace-data.js";
 
 const runUrl = (id: string) => "/runs/" + encodeURIComponent(id);
@@ -237,7 +237,72 @@ function Batch({ held }: { held: ConductorView["batches"][number] }) {
   );
 }
 
-function Conductor({ held }: { held: ConductorView }) {
+/**
+ * Drafting a batch on the latest version (Explorer ADR 0001 section 7), offered with the `comment` grant. The form is shown by
+ * `/spec-drafts.js`, which keeps each draft in the tab's sessionStorage with the version it was made on (conductor run,
+ * revision, blob) and lists them; nothing leaves the browser until the person opens the review page and confirms the batch.
+ * A draft on an earlier version is flagged stale and can only be discarded.
+ */
+function Drafts({ held, latest, run, root }: { held: ConductorView; latest: SpecVersion; run: string; root: string }) {
+  return (
+    <section className="spec-drafts" aria-label="Draft comments" data-drafts="" data-root={root} data-conductor={held.conductor_run_id}
+      data-revision={latest.revision} data-blob={latest.blob} data-lines={latest.lines}>
+      <h4>Draft comments</h4>
+      <p className="spec-drafts-noscript">Drafting comments needs JavaScript: the drafts stay in this tab until you send them.</p>
+      <form className="spec-draft" hidden>
+        <p>
+          A draft stays in this tab, on revision {latest.revision}, until you send the batch. Closing the tab discards it.
+        </p>
+        <label>
+          Kind{" "}
+          <select name="kind">
+            <option value="remark">Remark</option>
+            <option value="replace">Replace</option>
+            <option value="insert">Insert</option>
+            <option value="delete">Delete</option>
+          </select>
+        </label>
+        <label>
+          First line <input type="number" name="start" min={1} max={latest.lines} required />
+        </label>
+        <label>
+          Last line <input type="number" name="end" min={1} max={latest.lines} />
+        </label>
+        <label>
+          Comment <textarea name="text" maxLength={2048} rows={2} />
+        </label>
+        <label>
+          Replacement (insert and replace) <textarea name="replacement" maxLength={4096} rows={2} />
+        </label>
+        <button type="submit">Add draft</button>
+        <p role="status" className="spec-draft-status" />
+      </form>
+      <ol className="spec-draft-list" />
+      <form className="spec-send" method="get" action={runUrl(run) + "/actions"} hidden>
+        <input type="hidden" name="action" value="spec.send" />
+        <input type="hidden" name="conductor" value={held.conductor_run_id} />
+        <input type="hidden" name="blob" value={latest.blob} />
+        <input type="hidden" name="comments" value="" />
+        <button type="submit">Review and send the batch…</button>
+      </form>
+    </section>
+  );
+}
+
+/** Marking the latest version ready (Centurion ADR-0102 section 3), offered with the `ready` grant: the review page confirms. */
+function Ready({ held, latest, run }: { held: ConductorView; latest: SpecVersion; run: string }) {
+  return (
+    <form className="spec-ready" method="get" action={runUrl(run) + "/actions"}>
+      <input type="hidden" name="action" value="spec.ready" />
+      <input type="hidden" name="conductor" value={held.conductor_run_id} />
+      <input type="hidden" name="blob" value={latest.blob} />
+      <button type="submit">Mark revision {latest.revision} ready…</button>{" "}
+      <small>The spec gate still waits for approve or reject.</small>
+    </form>
+  );
+}
+
+function Conductor({ held, offers, view }: { held: ConductorView; offers: ReadonlySet<string>; view: WorkspaceView }) {
   const { latest } = held;
   // The comments of the latest version appear on their lines. An older batch is listed below, with its stale-pin flag.
   const inline = new Map<number, Pinned[]>();
@@ -293,6 +358,8 @@ function Conductor({ held }: { held: ConductorView }) {
               </tbody>
             </table>
           </div>
+          {offers.has("ready") && <Ready held={held} latest={latest} run={view.run} />}
+          {offers.has("comment") && <Drafts held={held} latest={latest} run={view.run} root={view.root} />}
         </>
       ) : (
         <p role="note" className="workspace-note">
@@ -314,8 +381,9 @@ function Conductor({ held }: { held: ConductorView }) {
 }
 
 /** The spec record of the root run, read from Centurion's store through `centurion annotate history` (ADR-0092 section 9). */
-function Spec({ read, view }: { read: SpecRead; view: WorkspaceView }) {
+function Spec({ read, view, offers }: { read: SpecRead; view: WorkspaceView; offers: ReadonlySet<string> }) {
   const held = read.state === "ok" ? read.history.conductors.map(conductorView) : [];
+  const drafting = offers.has("comment");
   return (
     <section aria-labelledby="spec-title" className="spec">
       <h2 id="spec-title">Spec</h2>
@@ -339,7 +407,11 @@ function Spec({ read, view }: { read: SpecRead; view: WorkspaceView }) {
             version of the spec, and the comments sent on it with their answers. Text in a spec and in comments may be
             untrusted.
           </p>
-          <p>Explorer cannot comment. Run these where Centurion runs:</p>
+          <p>
+            {drafting
+              ? "Draft comments under a version and send them as one batch, or run these where Centurion runs:"
+              : "Explorer offers no comment form here. Run these where Centurion runs:"}
+          </p>
           <ul className="annotate-commands">
             {annotateCommands(view.root).map(({ label, command }) => (
               <li key={label}>
@@ -349,12 +421,15 @@ function Spec({ read, view }: { read: SpecRead; view: WorkspaceView }) {
             ))}
           </ul>
           {held.map((each) => (
-            <Conductor key={each.conductor_run_id} held={each} />
+            <Conductor key={each.conductor_run_id} held={each} offers={offers} view={view} />
           ))}
-          <p>
-            Creating comments in the browser is not built: Explorer has no write route to a run, and no engine rule or
-            identity mapping says who may comment.
-          </p>
+          {!drafting && (
+            <p>
+              Comments are drafted and sent from Explorer only locally, with the action route on (<code>EXPLORER_ACTIONS=1</code>)
+              and the <code>comment</code> grant for Explorer's actor.
+            </p>
+          )}
+          {drafting && <script type="module" src="/spec-drafts.js" />}
         </>
       )}
     </section>
@@ -362,7 +437,7 @@ function Spec({ read, view }: { read: SpecRead; view: WorkspaceView }) {
 }
 
 /** A run's workspace: the snapshots Centurion's store holds for its root run, and the spec record. Reads nothing from disk. */
-export function workspacePage(view: WorkspaceView, chosen: Entry | undefined) {
+export function workspacePage(view: WorkspaceView, chosen: Entry | undefined, offers: ReadonlySet<string> = new Set()) {
   const read = view.snapshots;
   const entries = read.state === "ok" ? read.value : [];
   return layout(
@@ -380,7 +455,7 @@ export function workspacePage(view: WorkspaceView, chosen: Entry | undefined) {
         This is what Centurion's store recorded of the run tree's workspace snapshots, not a live view of its files. Text in
         a snapshot comes from the agent's files and may be untrusted.
       </p>
-      {view.spec && <Spec read={view.spec} view={view} />}
+      {view.spec && <Spec read={view.spec} view={view} offers={offers} />}
       {read.state === "unconfigured" ? (
         <section aria-labelledby="snapshots-title">
           <h2 id="snapshots-title">Snapshots</h2>

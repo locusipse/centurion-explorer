@@ -11,7 +11,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
-import { actionsEnabled, offeredGrants, serveActions } from "./actions.js";
+import { actionsEnabled, offeredGrants, serveActions, specOffer } from "./actions.js";
 import { DaemonKeeper, DaemonStartError, daemonSettings } from "./daemon.js";
 import { query, EngineError, type Detail, type RunPage } from "./engine.js";
 import { layout, listing, detail, flowPage, statuses, isFinal } from "./pages.js";
@@ -109,6 +109,8 @@ const playerAssets = new Map([
     bytes: readFileSync(new URL("./flow-ui." + ext, import.meta.url)),
   }] as const),
   ["/process-output.js", {type:"text/javascript", bytes:readFileSync(new URL("./process-output.js",import.meta.url))}],
+  // Comment drafts in the tab's sessionStorage (Explorer ADR 0001 section 7). Served always; it acts only on a page with drafts.
+  ["/spec-drafts.js", {type:"text/javascript", bytes:readFileSync(new URL("./spec-drafts.js",import.meta.url))}],
   [
     "/player.js",
     {
@@ -434,7 +436,10 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
       // Everything on the page is read through the Centurion program from its store, for the root of the run `run.get` returned.
       const view = await collect(source, run);
       const chosen = view.snapshots.state === "ok" ? select(view.snapshots.value, url.searchParams.get("run"), url.searchParams.get("key")) : undefined;
-      res.end(workspacePage(view, chosen));
+      // With the action route on, a recorded version offers drafting and sending a batch, and marking it ready, per grant.
+      const versioned = view.spec?.state === "ok" && view.spec.history.conductors.some((each) => each.versions.length > 0);
+      const offers = actions && versioned ? await offeredGrants(local, specOffer).catch(() => new Set<string>()) : new Set<string>();
+      res.end(workspacePage(view, chosen, offers));
       return;
     }
     const stageInteractions = /^\/runs\/([^/]+)\/flow\/interactions$/.exec(url.pathname);
@@ -608,6 +613,7 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
 }
 
 if (main)
-  createServer(serve).listen(port, "127.0.0.1", () =>
+  // A batch's review page is a GET whose query carries the drafted comments, up to 192 KiB (Explorer ADR 0001 sections 3-4).
+  createServer({ maxHeaderSize: 256 * 1024 }, serve).listen(port, "127.0.0.1", () =>
     console.log("Centurion Explorer at " + origin + "/runs"),
   );
