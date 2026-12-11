@@ -4,6 +4,12 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- `GET /telemetry`, in local mode only, shows the service's own measurements
+  over the last five minutes: p95 latency per route, open event streams,
+  heap, resident memory and event-loop lag, the in-process aggregates of the
+  instruments it exports, with or without export. The selection and the
+  budgets beside it are proposed, pending the owner (change P-82, Explorer
+  ADR 0004 decision 5).
 - With `OTEL_EXPORTER_OTLP_ENDPOINT` set (loopback only unless
   `CENTURION_OTLP_ALLOW_REMOTE=1`), the service sends its request and daemon
   operation durations, open event streams, event-loop lag, memory, spans and
