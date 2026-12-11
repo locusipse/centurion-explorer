@@ -28,11 +28,25 @@ const gateRow = (over) => ({
 const owner = (grants, principal = "local") => ({ id: 1, kind: "person", name: "owner", principal, bundle: null, grants });
 const all = ["comment", "ready", "begin", "gate.answer", "steer", "manage"];
 
-async function start(env, state, gates = [gateRow(), gateRow({ key: "phase-0.gate-0", name: "spec", answers: ["approve", "reject", "revise"] })]) {
+// The spec record of the root: the kid run is the conductor, and it recorded two versions.
+const v1 = "# Spec\nAlpha line.\nBeta line.\n";
+const v2 = "# Spec\nAlpha line, better.\nBeta <line> & 'more'.\nGamma.\n";
+const blob1 = "1".repeat(40);
+const blob2 = "2".repeat(40);
+const specVersion = (revision, text, blob) => ({ revision, path: "docs/spec.md", blob, bytes: Buffer.byteLength(text),
+  lines: text.split("\n").length - 1, text, recorded_at_ms: revision });
+const specHistory = (versions = [specVersion(1, v1, blob1), specVersion(2, v2, blob2)]) =>
+  ({ format: "centurion.spec.v1", run_id: "$ROOT", conductors: [{ conductor_run_id: "kid", versions, batches: [] }] });
+
+async function start(env, state, gates = [gateRow(), gateRow({ key: "phase-0.gate-0", name: "spec", answers: ["approve", "reject", "revise"] })], spec = specHistory()) {
   const dir = await mkdtemp("/tmp/explorer-act-");
   const socket = join(dir, "d.sock");
   const fake = await runner();
-  await fake.mode({ stdout: JSON.stringify({ format: "centurion.gates.v1", root_run_id: "$ROOT", gates, other_interactions: [] }) + "\n" });
+  await fake.mode({ by: {
+    gate: { stdout: JSON.stringify({ format: "centurion.gates.v1", root_run_id: "$ROOT", gates, other_interactions: [] }) + "\n" },
+    annotate: { stdout: JSON.stringify(spec) + "\n" },
+    workspace: { stdout: JSON.stringify({ format: "centurion.workspace.v1", root_run_id: "$ROOT", snapshots: [] }) + "\n" },
+  } });
   const daemon = await fakeDaemon(socket, {
     runs: [runRecord("root", "root", null, "waiting_children"), runRecord("kid", "root", "root")],
     interactions: { kid: [question("phase-1.gate-0", "int-plan"), question("phase-0.gate-0", "int-spec")] },
@@ -306,7 +320,7 @@ test("without the operation in welcome.ops, for a run the scope cannot read, or 
     // A gate the store does not record is not answered from Explorer, though the engine has a question.
     web.daemon.world.interactions.kid.push({ id: "int-free", type: "question", prompt: "Free text?", expires_at: null });
     assert.equal((await post(web, "/runs/kid/actions", { ...gateAnswer, interaction: "int-free" })).status, 404);
-    for (const action of ["spec.send", "spec.ready", "", "run.signal"]) {
+    for (const action of ["", "run.signal", "interaction.answer"]) {
       assert.equal((await post(web, "/runs/kid/actions", { action, nonce: "a".repeat(32) })).status, 400, action);
       assert.equal((await fetch(web.origin + "/runs/kid/actions?action=" + action)).status, 400, action);
     }
@@ -410,4 +424,184 @@ test("only the action module sends a mutation", async () => {
       assert.ok(!new RegExp("\\b" + name.replaceAll(".", "\\.") + "\\b").test(source), file + " names " + name);
   }
   assert.match(await readFile(new URL("actions.tsx", dir), "utf8"), /import \{[^}]*\bmutate\b[^}]*\} from "\.\/engine\.js"/);
+});
+
+// The four kinds, as the browser's drafts send them: the quote is not among the fields, Explorer reads it from the version.
+const fourKinds = [
+  { kind: "delete", start: 4, end: 4, text: "" },
+  { kind: "insert", start: 2, end: 2, text: "Say more.", replacement: "Alpha line, better.\nAnd a second." },
+  { kind: "replace", start: 3, end: 3, text: "Exact <b>words</b>.", replacement: "Beta line." },
+  { kind: "remark", start: 1, end: 2, text: "Is this the right title?" },
+];
+const batchQuery = (comments, blob = blob2, conductor = "kid") => ({ action: "spec.send", conductor, blob, comments: JSON.stringify(comments) });
+
+test("a batch: the review page names run, conductor, version and every comment with its quote, and its form sends once", { timeout: 30000 }, async () => {
+  const web = await start(on);
+  try {
+    const path = "/runs/kid/actions";
+    const review = await fetch(web.origin + path + "?" + form(batchQuery(fourKinds)));
+    assert.equal(review.status, 200);
+    const page = await review.text();
+    for (const fact of ["<dt>Run</dt><dd><code>kid</code>", "<dt>Conductor run</dt><dd><code>kid</code>",
+      "<dt>Version</dt><dd><code>revision 2 (docs/spec.md)</code>", "<dt>Blob</dt><dd><code>" + blob2 + "</code>",
+      "<dt>Comments</dt><dd><code>4</code>"])
+      assert.ok(page.includes(fact), fact);
+    // Each quote is the text of its lines in that version; markup a person wrote stays text.
+    assert.ok(page.includes('aria-label="Quote">Beta &lt;line&gt; &amp; &#x27;more&#x27;.</pre>'));
+    assert.ok(page.includes('aria-label="Quote"># Spec\nAlpha line, better.</pre>'));
+    assert.ok(page.includes("Exact &lt;b&gt;words&lt;/b&gt;."));
+    assert.doesNotMatch(page, /<b>words<\/b>/);
+    const fields = hidden(page);
+    assert.deepEqual(Object.keys(fields), ["action", "conductor", "blob", "comments", "nonce"]);
+    assert.deepEqual(web.daemon.mutations(), []);
+
+    const first = await post(web, path, fields);
+    assert.equal(first.status, 200);
+    const sent = await first.text();
+    assert.match(sent, /batch-1/);
+    // The page that shows it sent clears this version's drafts from the tab.
+    assert.ok(sent.includes('data-drafts-sent="" data-root="root" data-conductor="kid" data-blob="' + blob2 + '"'));
+    assert.match(sent, /<script type="module" src="\/spec-drafts\.js"><\/script>/);
+    const key = requestKey("kid", "kid/" + blob2, "spec.send", "local", fields.nonce);
+    const lines = (text) => text.split("\n");
+    assert.deepEqual(web.daemon.mutations(), [{ op: "centurion.spec.send", args: {
+      run_id: "kid", conductor_run_id: "kid", blob: blob2, request_key: key,
+      comments: [
+        { id: "c1", kind: "delete", lines: { start: 4, end: 4 }, quote: "Gamma.", text: "" },
+        { id: "c2", kind: "insert", lines: { start: 2, end: 2 }, quote: "Alpha line, better.", replacement: "Alpha line, better.\nAnd a second.", text: "Say more." },
+        { id: "c3", kind: "replace", lines: { start: 3, end: 3 }, quote: lines(v2)[2], replacement: "Beta line.", text: "Exact <b>words</b>." },
+        { id: "c4", kind: "remark", lines: { start: 1, end: 2 }, quote: "# Spec\nAlpha line, better.", text: "Is this the right title?" },
+      ] } }]);
+    // A resubmit replays; the comments edited under the same nonce are conflict and settle nothing more.
+    assert.equal((await post(web, path, fields)).status, 200);
+    assert.equal(web.daemon.settled.length, 1);
+    const edited = await post(web, path, { ...fields, comments: JSON.stringify(fourKinds.slice(1)) });
+    assert.equal(edited.status, 409);
+    assert.match(await edited.text(), /<code>conflict<\/code>/);
+    assert.equal(web.daemon.settled.length, 1);
+  } finally {
+    await web.close();
+  }
+});
+
+test("a batch is refused before sending, with centuriond's code, when it breaks a bound or names an earlier version", { timeout: 30000 }, async () => {
+  const web = await start(on);
+  try {
+    const path = "/runs/kid/actions";
+    const nonce = "d".repeat(32);
+    const sendAs = (comments, over = {}) => post(web, path, { ...batchQuery(comments), nonce, ...over });
+    const remark = (text = "Why?", start = 1) => ({ kind: "remark", start, end: start, text });
+    const expect = async (response, status, code) => {
+      assert.equal(response.status, status, code);
+      assert.ok((await response.text()).includes(code), code);
+    };
+    // Drafted on revision 1 and sent after revision 2 was recorded: refused, nothing sent, back to the spec.
+    const stale = await sendAs([remark()], { blob: blob1 });
+    assert.equal(stale.status, 409);
+    const staleText = await stale.text();
+    assert.match(staleText, /<code>conflict<\/code> \(<code>stale_version<\/code>\)/);
+    assert.match(staleText, /href="\/runs\/kid\/workspace"/);
+    assert.equal((await fetch(web.origin + path + "?" + form(batchQuery([remark()], blob1)))).status, 409);
+    await expect(await sendAs([remark()], { blob: "3".repeat(40) }), 400, "no_version");
+    assert.equal((await sendAs([remark()], { conductor: "root" })).status, 404);
+    assert.equal((await sendAs([remark()], { blob: "x" })).status, 400);
+    await expect(await sendAs(Array.from({ length: 65 }, () => remark())), 400, "too_many_comments");
+    await expect(await sendAs(Array.from({ length: 40 }, () => remark("x".repeat(2000)))), 400, "batch_too_large");
+    await expect(await sendAs([remark("Past the end", 5)]), 400, "invalid_batch");
+    for (const bad of [[], {}, [{ ...remark(), quote: "mine" }], [{ ...remark(), kind: "edit" }], [{ ...remark(), start: 2, end: 1 }],
+      [{ kind: "replace", start: 1, end: 1, text: "x" }], [{ ...remark(), replacement: "y" }], [remark("")], [remark("x".repeat(2049))]])
+      await expect(await sendAs(bad), 400, "invalid_batch");
+    await expect(await post(web, path, { action: "spec.send", conductor: "kid", blob: blob2, comments: "not json", nonce }), 400, "invalid_batch");
+    assert.deepEqual(web.daemon.mutations(), []);
+
+    // A large batch within the bounds: its review page is a GET of some 70 KiB, and its form passes the 16 KiB limit.
+    const large = Array.from({ length: 30 }, (_, i) => remark("y".repeat(1500) + i));
+    const review = await fetch(web.origin + path + "?" + form(batchQuery(large)));
+    assert.equal(review.status, 200);
+    const fields = hidden(await review.text());
+    assert.ok(form(fields).length > 16 * 1024);
+    assert.equal((await post(web, path, fields)).status, 200);
+    assert.equal(web.daemon.settled.length, 1);
+    // Past 192 KiB, the form is refused; other actions keep the 16 KiB limit.
+    assert.equal((await post(web, path, { ...fields, comments: "z".repeat(193 * 1024) })).status, 413);
+    assert.equal((await post(web, path, { action: "steer", note: "n", nonce, pad: "p".repeat(17 * 1024) })).status, 413);
+  } finally {
+    await web.close();
+  }
+});
+
+test("a refusal from centuriond for a batch or a ready is shown with its code, and the drafts are not cleared", { timeout: 30000 }, async () => {
+  const web = await start(on, { refuse: { "centurion.spec.send": { code: "conflict", reason: "version_ready" } } });
+  try {
+    const response = await post(web, "/runs/kid/actions", { ...batchQuery(fourKinds), nonce: "e".repeat(32) });
+    assert.equal(response.status, 409);
+    const text = await response.text();
+    assert.match(text, /<code>conflict<\/code> \(<code>version_ready<\/code>\)/);
+    assert.doesNotMatch(text, /data-drafts-sent/);
+    assert.equal(web.daemon.settled.length, 0);
+  } finally {
+    await web.close();
+  }
+});
+
+test("mark ready: the review page names run, conductor and version, and the form sends the version's ids once", { timeout: 30000 }, async () => {
+  const web = await start(on);
+  try {
+    const path = "/runs/kid/actions";
+    const page = await (await fetch(web.origin + path + "?" + form({ action: "spec.ready", conductor: "kid", blob: blob2 }))).text();
+    for (const fact of ["<dt>Run</dt><dd><code>kid</code>", "<dt>Conductor run</dt><dd><code>kid</code>",
+      "<dt>Version</dt><dd><code>revision 2 (docs/spec.md)</code>", "<dt>Blob</dt><dd><code>" + blob2 + "</code>"])
+      assert.ok(page.includes(fact), fact);
+    const fields = hidden(page);
+    assert.equal((await post(web, path, fields)).status, 200);
+    assert.equal((await post(web, path, fields)).status, 200);
+    const key = requestKey("kid", "kid/" + blob2, "spec.ready", "local", fields.nonce);
+    assert.deepEqual(web.daemon.mutations().map((frame) => frame.args),
+      [{ run_id: "kid", conductor_run_id: "kid", blob: blob2, request_key: key }, { run_id: "kid", conductor_run_id: "kid", blob: blob2, request_key: key }]);
+    assert.equal(web.daemon.settled.length, 1);
+    // An earlier version says what a ready on it does; a version the store lacks is no_version.
+    const earlier = await (await fetch(web.origin + path + "?" + form({ action: "spec.ready", conductor: "kid", blob: blob1 }))).text();
+    assert.match(earlier, /not the latest: the verdict is recorded and reaches no run/);
+    assert.equal((await fetch(web.origin + path + "?" + form({ action: "spec.ready", conductor: "kid", blob: "3".repeat(40) }))).status, 400);
+  } finally {
+    await web.close();
+  }
+});
+
+test("the workspace page offers drafting with comment and ready with ready, each only with its grant and operation", { timeout: 60000 }, async () => {
+  const offered = (page) => ["spec-draft", "spec-send", "spec-ready"].filter((name) => page.includes('class="' + name + '"'));
+  const cases = [
+    { env: on, state: {}, forms: ["spec-draft", "spec-send", "spec-ready"] },
+    { env: on, state: { actors: [owner(["comment"])] }, forms: ["spec-draft", "spec-send"] },
+    { env: on, state: { actors: [owner(["ready", "begin"])] }, forms: ["spec-ready"] },
+    { env: on, state: { actors: [owner(all, "someone-else")] }, forms: [] },
+    { env: on, state: { ops: ["run.get", "run.list", "bundle.list"] }, forms: [] },
+    { env: {}, state: {}, forms: [] },
+  ];
+  for (const { env, state, forms } of cases) {
+    const web = await start(env, state);
+    try {
+      const page = await (await fetch(web.origin + "/runs/root/workspace")).text();
+      assert.deepEqual(offered(page), forms, JSON.stringify([env, state]));
+      assert.equal(page.includes('src="/spec-drafts.js"'), forms.includes("spec-draft"));
+      if (forms.includes("spec-draft")) {
+        // The drafts carry the version they are made on; the send form opens the review page with GET.
+        assert.ok(page.includes('data-drafts="" data-root="root" data-conductor="kid" data-revision="2" data-blob="' + blob2 + '" data-lines="4"'));
+        assert.match(page, /<form class="spec-send" hidden="" action="\/runs\/root\/actions" method="get">/);
+      } else assert.match(page, /EXPLORER_ACTIONS=1/);
+      assert.deepEqual(web.daemon.mutations(), []);
+    } finally {
+      await web.close();
+    }
+  }
+  // The script that keeps the drafts is served, and only as a script.
+  const web = await start({});
+  try {
+    const script = await fetch(web.origin + "/spec-drafts.js");
+    assert.equal(script.status, 200);
+    assert.match(script.headers.get("content-type"), /javascript/);
+    assert.match(await script.text(), /sessionStorage/);
+  } finally {
+    await web.close();
+  }
 });

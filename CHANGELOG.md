@@ -4,6 +4,11 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- With the action route on, the workspace page's Spec section drafts comments
+  of the four kinds in the tab (`sessionStorage`), sends them as one batch
+  through the review page and `centurion.spec.send`, flags drafts on an
+  earlier version stale, and marks the latest version ready
+  (`centurion.spec.ready`), each per grant (change P-80).
 - With the action route on, a gate card offers the forms Explorer's actor
   holds the grants for: answer a gate (approve or reject) and steer the root
   run, each through the review page and `centuriond` (change P-80).

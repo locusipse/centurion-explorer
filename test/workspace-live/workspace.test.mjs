@@ -192,3 +192,157 @@ test(
     }, { centurion: host });
   },
 );
+
+// EX20 and EX21 from the browser, against a real `centuriond` that Explorer starts on demand (Explorer ADR 0001 and 0002).
+// The `record` run waits at a spec gate that takes comments on version 1. The person drafts one comment of each kind in the tab
+// (sessionStorage; nothing is sent), opens the review page and confirms one batch: the store holds one batch of four comments
+// under the owner actor, and the loop records versions 2 and 3. A draft left on version 1 is then flagged stale and refused
+// `stale_version`. The `revise` run is marked ready on its version 1, and a batch on that version is then refused
+// `version_ready`. Set CENTURIOND_BIN to the `centuriond` of the CENTURION_BIN build.
+test(
+  "a person drafts comments of four kinds in the tab, sends them as one batch and marks a version ready, through centuriond",
+  { timeout: 180000 },
+  async () => {
+    const centuriond = process.env.CENTURIOND_BIN;
+    assert.ok(host && claude && specBundle && centuriond, "Set CENTURION_BIN, CENTURIOND_BIN, CENTURION_FAKE_CLAUDE and CENTURION_SPEC_BUNDLE");
+    process.env.CENTURION_WORKFLOW = host;
+    process.env.CENTURION_CLAUDE = claude;
+    await withExplorer(async ({ dir, origin, page, env, store }) => {
+      const { recorded, waiting } = JSON.parse(await readFile(join(dir, "started.json"), "utf8"));
+      const text = (selector) => page.$eval(selector, (el) => el.innerText);
+      const click = (selector) => Promise.all([page.waitForNavigation(), page.click(selector)]);
+      const history = async (run) => JSON.parse((await execute(host, ["--database", join(dir, "runs.db"), "--json", "annotate", "history", run], { env })).stdout);
+      const actions = async () =>
+        (await execute("sqlite3", ["-separator", "|", store,
+          "select r.record, a.kind, a.name, r.action, r.principal, r.state, substr(r.request_key, 1, 9) " +
+          "from action_records r join actors a using (actor_id) order by r.acted_at_ms, r.record"])).stdout.trim().split("\n").filter(Boolean);
+      const drafted = () => page.$$eval(".spec-draft-item", (items) => items.length);
+      const draft = async ({ kind, start, text: comment, replacement }) => {
+        const before = await drafted();
+        await page.select(".spec-draft select[name=kind]", kind);
+        await page.type(".spec-draft input[name=start]", String(start));
+        if (comment) await page.type(".spec-draft textarea[name=text]", comment);
+        if (replacement) await page.type(".spec-draft textarea[name=replacement]", replacement);
+        await page.click(".spec-draft button[type=submit]");
+        await page.waitForFunction((n) => document.querySelectorAll(".spec-draft-item").length === n, {}, before + 1);
+      };
+
+      // The drafting form is the script's: the server sent it hidden. Four drafts, one of each kind, on version 1's one line.
+      await page.goto(origin + "/runs/" + recorded + "/workspace");
+      await page.waitForSelector(".spec-draft:not([hidden])");
+      assert.match(await text(".spec-conductor dl"), /Revision 1 of 1 recorded/);
+      for (const each of [
+        { kind: "delete", start: 1 },
+        { kind: "insert", start: 1, text: "Add the hue.", replacement: "The hue is blue-green." },
+        { kind: "replace", start: 1, text: "Be <b>exact</b>.", replacement: "The colour of the sky is cyan." },
+        { kind: "remark", start: 1, text: "Is this the right colour?" },
+      ]) await draft(each);
+      assert.equal(await page.$(".spec-draft-item[data-stale]"), null);
+      // A draft lives in the tab and survives a reload; nothing reached the store.
+      await page.reload();
+      await page.waitForSelector(".spec-draft-item");
+      assert.equal(await drafted(), 4);
+      assert.match(await page.$eval(".spec-draft-item[data-kind=replace]", (el) => el.innerHTML), /Be &lt;b&gt;exact&lt;\/b&gt;\./);
+      assert.deepEqual(await actions(), []);
+      assert.equal((await history(recorded)).conductors[0].batches.length, 0);
+
+      // The review page names the run, the conductor, the version and every comment with its quote; confirming sends one batch.
+      await click(".spec-send button");
+      assert.match(await text("h1"), /^Send a batch of comments$/);
+      assert.match(await text(".action-facts"), /Version\s+revision 1 \(NOTES\.md\)[\s\S]*Comments\s+4/);
+      assert.deepEqual(await page.$$eval(".action-comments li", (els) => els.map((el) => el.dataset.kind)), ["delete", "insert", "replace", "remark"]);
+      assert.deepEqual(await actions(), [], "the review page sent nothing");
+      await click('form[method="post"] button');
+      assert.match(await text("h1"), /^Sent$/);
+      const sent = JSON.parse(await text("pre code"));
+      assert.equal(sent.comments, 4);
+      assert.equal(sent.actor.name, "owner");
+      // The tab's drafts of that version are gone once the batch is sent.
+      assert.equal(await page.evaluate((root) => sessionStorage.getItem("centurion-explorer.spec-drafts." + root), recorded), null);
+
+      // The store holds one batch of four under the owner, and the loop answers it in version 2, then records version 3.
+      let held;
+      for (let i = 0; i < 300; i++) {
+        held = (await history(recorded)).conductors[0];
+        if (held.versions.length === 3) break;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      assert.deepEqual(held.versions.map((version) => version.revision), [1, 2, 3]);
+      assert.equal(held.batches.length, 1);
+      assert.equal(held.batches[0].actor_kind, "person");
+      assert.deepEqual(held.batches[0].comments.map((c) => [c.id, c.kind, c.quote]), [
+        ["c1", "delete", "The colour of the sky is teal."], ["c2", "insert", "The colour of the sky is teal."],
+        ["c3", "replace", "The colour of the sky is teal."], ["c4", "remark", "The colour of the sky is teal."]]);
+      assert.equal(held.versions[1].batch_id, held.batches[0].batch_id);
+      assert.deepEqual(await actions(), ["spec_batch|person|owner|comment|local|delivered|explorer:"]);
+
+      // A draft made on version 1 and still in the tab once version 3 is shown: flagged stale, never offered for sending, and
+      // refused stale_version with nothing stored if its batch is sent anyway. The sent batch shows its stale-pin flag.
+      for (let i = 0; i < 40; i++) {
+        await page.goto(origin + "/runs/" + recorded + "/workspace");
+        if (/Revision 3 of 3 recorded/.test(await text(".spec-conductor dl"))) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      assert.match(await text(".spec-revision"), /Stale pin: this comment was made on revision 1/);
+      const [conductor, blob1] = [held.conductor_run_id, held.versions[0].blob];
+      await page.evaluate((root, conductor, blob) => sessionStorage.setItem("centurion-explorer.spec-drafts." + root, JSON.stringify([
+        { id: "old", conductor, revision: 1, blob, kind: "remark", start: 1, end: 1, text: "Late thought.", quote: "The colour of the sky is teal." }])),
+        recorded, conductor, blob1);
+      await page.reload();
+      await page.waitForSelector(".spec-draft-item[data-stale]");
+      assert.match(await text(".spec-draft-item"), /Stale pin: drafted on revision 1/);
+      assert.equal(await page.$eval(".spec-send", (el) => el.hidden), true);
+      const stale = await page.goto(origin + "/runs/" + recorded + "/actions?" + new URLSearchParams({ action: "spec.send", conductor, blob: blob1,
+        comments: JSON.stringify([{ kind: "remark", start: 1, end: 1, text: "Late thought." }]) }));
+      assert.equal(stale.status(), 409);
+      assert.match(await text("main"), /conflict \(stale_version\)/);
+      await click('a[href$="/workspace"]');
+      await page.waitForSelector(".spec-draft-item[data-stale]");
+      await page.click(".spec-draft-item button");
+      await page.waitForFunction(() => document.querySelectorAll(".spec-draft-item").length === 0);
+      assert.equal((await history(recorded)).conductors[0].batches.length, 1);
+
+      // Mark ready: the waiting run's version 1 gets a verdict and the run a spec.ready signal; its gate still waits, and a
+      // batch on that version is now refused version_ready.
+      await page.goto(origin + "/runs/" + waiting + "/workspace");
+      await page.waitForSelector(".spec-ready button");
+      await click(".spec-ready button");
+      assert.match(await text("h1"), /^Mark a spec version ready$/);
+      await click('form[method="post"] button');
+      assert.match(await text("h1"), /^Sent$/);
+      assert.deepEqual((await actions()).slice(1), ["spec_ready|person|owner|ready|local|delivered|explorer:"]);
+      await page.goto(origin + "/runs/" + waiting + "/workspace");
+      await page.waitForSelector(".spec-draft:not([hidden])");
+      await draft({ kind: "remark", start: 1, text: "One more?" });
+      await click(".spec-send button");
+      await click('form[method="post"] button');
+      assert.match(await text("main"), /conflict \(version_ready\)/);
+      assert.equal((await history(waiting)).conductors[0].batches.length, 0);
+      assert.equal(await page.evaluate((root) => JSON.parse(sessionStorage.getItem("centurion-explorer.spec-drafts." + root)).length, waiting), 1,
+        "a refused batch keeps its drafts");
+    }, async ({ dir, cli }) => {
+      await mkdir(join(dir, "repo"));
+      const repository = await realpath(join(dir, "repo"));
+      const git = (...args) => execute("git", ["-C", repository, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+        "-c", "commit.gpgsign=false", ...args]);
+      await git("init", "-q", "-b", "main");
+      await writeFile(join(repository, "NOTES.md"), "The colour of the sky is teal.\n");
+      await git("add", "-A");
+      await git("commit", "-q", "-m", "init");
+      const installed = join(dir, "bundle");
+      await cp(specBundle, installed, { recursive: true });
+      const manifest = await readFile(join(installed, "bundle.json"), "utf8");
+      await writeFile(join(installed, "bundle.json"), manifest.replaceAll("/REPLACE/WITH/ABSOLUTE/REPOSITORY/PATH", repository));
+      await execute(host, ["--database", join(dir, "runs.db"), "bundle", "install", installed]);
+      const gate = (mode) => cli("run", "start", "workflow-spec", "--input", JSON.stringify({ mode }), "--wait", "--local").catch((error) => {
+        if (error.code === undefined || !error.stdout) throw error;
+        return JSON.parse(error.stdout);
+      });
+      const recorded = await gate("record");
+      assert.equal(recorded.status, "waiting_user");
+      const waiting = await gate("revise");
+      assert.equal(waiting.status, "waiting_user");
+      await writeFile(join(dir, "started.json"), JSON.stringify({ recorded: recorded.id, waiting: waiting.id }));
+    }, { centurion: host, daemonCommand: centuriond, actions: true });
+  },
+);

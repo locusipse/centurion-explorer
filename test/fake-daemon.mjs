@@ -103,6 +103,16 @@ export async function fakeDaemon(path, state) {
               settled.push({ op: frame.op, args });
               answer = { type: "response", result: { answer_id: "answer-" + settled.length, outcome: "answered" } };
             }
+          } else if (world.refuse?.[frame.op]) {
+            // A refusal centuriond would give, such as stale_version for a batch on an earlier version: nothing settles.
+            const { code, reason } = world.refuse[frame.op];
+            answer = { type: "response", error: { code, message: reason, details: { reason } } };
+          } else if (frame.op === "centurion.spec.send") {
+            settled.push({ op: frame.op, args });
+            answer = { type: "response", result: { batch_id: "batch-" + settled.length, comments: args.comments?.length, outcome: "answered" } };
+          } else if (frame.op === "centurion.spec.ready") {
+            settled.push({ op: frame.op, args });
+            answer = { type: "response", result: { verdict_id: "verdict-" + settled.length, blob: args.blob, signalled: true } };
           } else {
             settled.push({ op: frame.op, args });
             answer = { type: "response", result: { note_id: "note-" + settled.length, outcome: "queued" } };
