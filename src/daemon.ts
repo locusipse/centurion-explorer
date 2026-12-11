@@ -2,7 +2,9 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 import { isAbsolute } from "node:path";
-import { EngineError } from "./engine.js";
+import { performance } from "node:perf_hooks";
+import { EngineError, outcomeOf } from "./engine.js";
+import { telemetry } from "./telemetry.js";
 
 /**
  * Explorer starts and holds `centuriond` (Explorer ADR 0002, applying engine ADR-0026 to a client that does not link the
@@ -158,11 +160,16 @@ class Link {
     else waiter.resolve(msg.result);
   }
 
+  /** Sends one request, measured as `explorer.socket.duration` by operation and outcome (Explorer ADR 0004 section 2). */
   request<T>(op: "daemon.hold" | "daemon.release", args: object): Promise<T> {
     if (this.isClosed) return Promise.reject(new Error("Daemon disconnected"));
     const id = this.next++;
+    const started = performance.now();
     const answer = new Promise<T>((resolve, reject) => this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject }));
     this.socket.write(frame({ type: "request", id, op, args }));
+    const measure = (outcome: string) =>
+      telemetry.record("explorer.socket.duration", "ms", performance.now() - started, { operation: op, outcome });
+    answer.then(() => measure("ok"), (error) => measure(outcomeOf(error)));
     return answer;
   }
 
@@ -302,6 +309,7 @@ export class DaemonKeeper {
         link.holdId = (await link.request<{ hold_id: string }>("daemon.hold", { reason: this.reason() })).hold_id;
         link.reported = this.count;
         link.reportedAt = Date.now();
+        telemetry.log("info", "explorer.daemon", "daemon held", { hold_id: link.holdId, connections: this.count });
         return link;
       } catch (error) {
         if (retiring(error) || absent(error)) {
@@ -356,6 +364,7 @@ export class DaemonKeeper {
       child.once("exit", exited);
       child.once("error", exited);
       child.unref();
+      telemetry.log("info", "explorer.daemon", "daemon started", { idle_exit: idleExit });
     } finally {
       closeSync(log);
     }

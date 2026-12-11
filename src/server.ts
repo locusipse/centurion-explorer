@@ -13,7 +13,9 @@ import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { actionsEnabled, offeredGrants, serveActions, specOffer } from "./actions.js";
 import { DaemonKeeper, DaemonStartError, daemonSettings } from "./daemon.js";
-import { query, EngineError, type Detail, type RunPage } from "./engine.js";
+import { query, EngineError, failedOperation, type Detail, type RunPage } from "./engine.js";
+import { performance } from "node:perf_hooks";
+import { exportSettings, SpanKind, streamOpened, telemetry } from "./telemetry.js";
 import { layout, listing, detail, flowPage, statuses, isFinal } from "./pages.js";
 import { listTerminals, readTerminal, terminalId } from "./terminal.js";
 import { endedTerminalPage, terminalList, terminalPage } from "./terminal-view.js";
@@ -159,35 +161,36 @@ const playerAssets = new Map([
  * Every route Explorer serves. Each answers GET only, and 405 to any other method, except the two write routes, which also
  * take a POST when they are switched on: the eval launch (with an eval runner configured) and the action route (with
  * `EXPLORER_ACTIONS=1`, never hosted; Explorer ADR 0001). `example` is a path the route matches, for the test that walks
- * the table. A path that matches no route is GET only as well.
+ * the table. A path that matches no route is GET only as well. `template` is the route's name in telemetry (Explorer ADR
+ * 0004 section 2): a request is measured by its template, never by its path.
  */
-export const routes: readonly { name: string; pattern: RegExp; example: string; write?: "evals" | "actions" }[] = [
-  { name: "evals", pattern: /^\/evals$/, example: "/evals", write: "evals" },
-  { name: "eval job script", pattern: /^\/eval-job\.js$/, example: "/eval-job.js" },
-  { name: "actions", pattern: /^\/runs\/[^/]+\/actions$/, example: "/runs/r1/actions", write: "actions" },
-  { name: "history script", pattern: /^\/history\.js$/, example: "/history.js" },
-  ...[...playerAssets.keys()].map((path) => ({ name: "asset " + path, pattern: new RegExp("^" + path.replaceAll(".", "\\.") + "$"), example: path })),
-  { name: "terminals", pattern: /^\/runs\/[^/]+\/terminals(?:\/[^/]+(?:\/screen)?)?$/, example: "/runs/r1/terminals" },
-  { name: "process output", pattern: /^\/runs\/[^/]+\/logs\/output\/[1-9]\d*(?:\/rows)?$/, example: "/runs/r1/logs/output/1" },
-  { name: "artifact", pattern: /^\/runs\/[^/]+\/logs\/artifacts\/[1-9]\d*\/[0-9a-f]{64}\/[A-Za-z0-9_.-]+$/, example: "/runs/r1/logs/artifacts/1/" + "0".repeat(64) + "/a.txt" },
-  { name: "recording", pattern: /^\/runs\/[^/]+\/logs\/recordings\/[1-9]\d*$/, example: "/runs/r1/logs/recordings/1" },
-  { name: "logs", pattern: /^\/runs\/[^/]+\/logs$/, example: "/runs/r1/logs" },
-  { name: "workspace", pattern: /^\/runs\/[^/]+\/workspace$/, example: "/runs/r1/workspace" },
-  { name: "workspace file", pattern: /^\/runs\/[^/]+\/workspace\/file$/, example: "/runs/r1/workspace/file" },
-  { name: "workspace events", pattern: /^\/runs\/[^/]+\/workspace\/events$/, example: "/runs/r1/workspace/events" },
-  { name: "stage interactions", pattern: /^\/runs\/[^/]+\/flow\/interactions$/, example: "/runs/r1/flow/interactions" },
-  { name: "stage calls", pattern: /^\/runs\/[^/]+\/flow\/calls$/, example: "/runs/r1/flow/calls" },
-  { name: "flow", pattern: /^\/runs\/[^/]+\/flow$/, example: "/runs/r1/flow" },
-  { name: "events", pattern: /^\/runs\/[^/]+\/events$/, example: "/runs/r1/events" },
-  { name: "style", pattern: /^\/style\.css$/, example: "/style.css" },
-  { name: "bundles", pattern: /^\/bundles$/, example: "/bundles" },
-  { name: "bundle comparison", pattern: /^\/bundles\/[^/]+\/[1-9]\d*\/compare$/, example: "/bundles/b/1/compare" },
-  { name: "bundle", pattern: /^\/bundles\/[^/]+\/[1-9]\d*$/, example: "/bundles/b/1" },
-  { name: "bundle runs", pattern: /^\/bundles\/[^/]+\/[1-9]\d*\/runs$/, example: "/bundles/b/1/runs" },
-  { name: "overview", pattern: /^\/$/, example: "/" },
-  { name: "runs", pattern: /^\/runs$/, example: "/runs" },
-  { name: "compare", pattern: /^\/compare$/, example: "/compare" },
-  { name: "run", pattern: /^\/runs\/[^/]+$/, example: "/runs/r1" },
+export const routes: readonly { name: string; template: string; pattern: RegExp; example: string; write?: "evals" | "actions" }[] = [
+  { name: "evals", template: "/evals", pattern: /^\/evals$/, example: "/evals", write: "evals" },
+  { name: "eval job script", template: "/eval-job.js", pattern: /^\/eval-job\.js$/, example: "/eval-job.js" },
+  { name: "actions", template: "/runs/:id/actions", pattern: /^\/runs\/[^/]+\/actions$/, example: "/runs/r1/actions", write: "actions" },
+  { name: "history script", template: "/history.js", pattern: /^\/history\.js$/, example: "/history.js" },
+  ...[...playerAssets.keys()].map((path) => ({ name: "asset " + path, template: path, pattern: new RegExp("^" + path.replaceAll(".", "\\.") + "$"), example: path })),
+  { name: "terminals", template: "/runs/:id/terminals", pattern: /^\/runs\/[^/]+\/terminals(?:\/[^/]+(?:\/screen)?)?$/, example: "/runs/r1/terminals" },
+  { name: "process output", template: "/runs/:id/logs/output/:call", pattern: /^\/runs\/[^/]+\/logs\/output\/[1-9]\d*(?:\/rows)?$/, example: "/runs/r1/logs/output/1" },
+  { name: "artifact", template: "/runs/:id/logs/artifacts/:call/:digest/:name", pattern: /^\/runs\/[^/]+\/logs\/artifacts\/[1-9]\d*\/[0-9a-f]{64}\/[A-Za-z0-9_.-]+$/, example: "/runs/r1/logs/artifacts/1/" + "0".repeat(64) + "/a.txt" },
+  { name: "recording", template: "/runs/:id/logs/recordings/:call", pattern: /^\/runs\/[^/]+\/logs\/recordings\/[1-9]\d*$/, example: "/runs/r1/logs/recordings/1" },
+  { name: "logs", template: "/runs/:id/logs", pattern: /^\/runs\/[^/]+\/logs$/, example: "/runs/r1/logs" },
+  { name: "workspace", template: "/runs/:id/workspace", pattern: /^\/runs\/[^/]+\/workspace$/, example: "/runs/r1/workspace" },
+  { name: "workspace file", template: "/runs/:id/workspace/file", pattern: /^\/runs\/[^/]+\/workspace\/file$/, example: "/runs/r1/workspace/file" },
+  { name: "workspace events", template: "/runs/:id/workspace/events", pattern: /^\/runs\/[^/]+\/workspace\/events$/, example: "/runs/r1/workspace/events" },
+  { name: "stage interactions", template: "/runs/:id/flow/interactions", pattern: /^\/runs\/[^/]+\/flow\/interactions$/, example: "/runs/r1/flow/interactions" },
+  { name: "stage calls", template: "/runs/:id/flow/calls", pattern: /^\/runs\/[^/]+\/flow\/calls$/, example: "/runs/r1/flow/calls" },
+  { name: "flow", template: "/runs/:id/flow", pattern: /^\/runs\/[^/]+\/flow$/, example: "/runs/r1/flow" },
+  { name: "events", template: "/runs/:id/events", pattern: /^\/runs\/[^/]+\/events$/, example: "/runs/r1/events" },
+  { name: "style", template: "/style.css", pattern: /^\/style\.css$/, example: "/style.css" },
+  { name: "bundles", template: "/bundles", pattern: /^\/bundles$/, example: "/bundles" },
+  { name: "bundle comparison", template: "/bundles/:name/:version/compare", pattern: /^\/bundles\/[^/]+\/[1-9]\d*\/compare$/, example: "/bundles/b/1/compare" },
+  { name: "bundle", template: "/bundles/:name/:version", pattern: /^\/bundles\/[^/]+\/[1-9]\d*$/, example: "/bundles/b/1" },
+  { name: "bundle runs", template: "/bundles/:name/:version/runs", pattern: /^\/bundles\/[^/]+\/[1-9]\d*\/runs$/, example: "/bundles/b/1/runs" },
+  { name: "overview", template: "/", pattern: /^\/$/, example: "/" },
+  { name: "runs", template: "/runs", pattern: /^\/runs$/, example: "/runs" },
+  { name: "compare", template: "/compare", pattern: /^\/compare$/, example: "/compare" },
+  { name: "run", template: "/runs/:id", pattern: /^\/runs\/[^/]+$/, example: "/runs/r1" },
 ];
 
 /** The methods a path takes: GET, and POST on a write route that is switched on. */
@@ -196,7 +199,42 @@ function methods(path: string) {
   return (write === "evals" && evalRunner) || (write === "actions" && actions) ? ["GET", "POST"] : ["GET"];
 }
 
-async function serve(req: IncomingMessage, res: ServerResponse) {
+/** The route template a path is measured by: its route's template, or `unmatched`, never the path itself. */
+export function routeTemplate(path: string) {
+  return routes.find((route) => route.pattern.test(path))?.template ?? "unmatched";
+}
+
+const measuredMethods = new Set(["GET", "POST", "HEAD"]);
+
+/**
+ * Measures one request (Explorer ADR 0004 sections 2-3): a server span named by method and route template, the run id it
+ * reads on the span only, and one `http.server.duration` value by route template, method and status when the response
+ * closes. An event stream is measured until it closes.
+ */
+function serve(req: IncomingMessage, res: ServerResponse) {
+  const path = (req.url ?? "/").split("?")[0];
+  const route = routeTemplate(path);
+  const method = measuredMethods.has(req.method ?? "") ? req.method! : "other";
+  const runParam = /^\/runs\/([^/]+)/.exec(path)?.[1];
+  let run: string | undefined;
+  try {
+    run = runParam && decodeURIComponent(runParam);
+  } catch {}
+  const span = telemetry.startSpan(method + " " + route, SpanKind.server, {
+    "http.request.method": method, "http.route": route, ...(run ? { run_id: run } : {}),
+  });
+  const started = performance.now();
+  res.once("close", () => {
+    const status = res.statusCode;
+    telemetry.record("http.server.duration", "ms", performance.now() - started, {
+      "http.route": route, "http.request.method": method, "http.response.status_code": status,
+    });
+    span.end({ "http.response.status_code": status }, status >= 500);
+  });
+  return telemetry.within(span, () => handle(req, res, route));
+}
+
+async function handle(req: IncomingMessage, res: ServerResponse, route: string) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader(
@@ -459,6 +497,8 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
     }
     const liveEvents = /^\/runs\/([^/]+)\/workspace\/events$/.exec(url.pathname);
     if (liveEvents) {
+      // Both stream functions answer 200 with an event stream at once; it counts as open until the response closes.
+      streamOpened(res);
       await streamWorkspace(res, source, decodeURIComponent(liveEvents[1]));
       return;
     }
@@ -520,6 +560,7 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
         !Number.isSafeInteger(Number(raw))
       )
         throw new EngineError("invalid", "Invalid event cursor");
+      streamOpened(res);
       await streamHistory(
         res,
         socket,
@@ -623,10 +664,13 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
   } catch (error) {
     if (held) daemon.noticed(error);
     if (error instanceof DaemonStartError) {
+      telemetry.log("error", "explorer.daemon", "daemon did not start", { route });
       res.writeHead(503).end(layout("Explorer", error.message));
       return;
     }
     const code = error instanceof EngineError ? error.code : "unavailable";
+    const operation = failedOperation(error);
+    if (operation) telemetry.log("warn", "explorer.http", "request failed upstream", { route, operation, code });
     const [status, message] =
       code === "not_found"
         ? ([404, "Run or page unavailable."] as const)
@@ -647,6 +691,16 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
+if (main) {
+  // Explorer ADR 0004: export only with OTEL_EXPORTER_OTLP_ENDPOINT, loopback unless CENTURION_OTLP_ALLOW_REMOTE=1.
+  telemetry.start(exportSettings(process.env));
+  if (telemetry.on)
+    for (const signal of ["SIGTERM", "SIGINT"] as const)
+      process.once(signal, () => {
+        // Send what is left, for at most a second, then stop as the signal asks.
+        void Promise.race([telemetry.stop(), new Promise((resolve) => setTimeout(resolve, 1000))]).finally(() => process.exit(0));
+      });
+}
 if (main)
   // A batch's review page is a GET whose query carries the drafted comments, up to 192 KiB (Explorer ADR 0001 sections 3-4).
   createServer({ maxHeaderSize: 256 * 1024 }, serve).listen(port, "127.0.0.1", () =>

@@ -1,5 +1,7 @@
 import { createConnection } from "node:net";
 import { once } from "node:events";
+import { performance } from "node:perf_hooks";
+import { SpanKind, telemetry } from "./telemetry.js";
 
 export class EngineError extends Error {
   constructor(
@@ -82,8 +84,75 @@ function readOnly(op: string) {
   if (!reads.has(op)) throw new EngineError("invalid", "The read client sends no " + op);
 }
 
-/** One request on its own connection: hello, welcome, then the request when `op` is given, or the welcome itself when not. */
+/** The operation each failed exchange was for, so the page's error handler can log it (Explorer ADR 0004 section 4). */
+const failedOps = new WeakMap<object, string>();
+
+/** The daemon operation an error came from, when it came from one. */
+export function failedOperation(error: unknown): string | undefined {
+  return error && typeof error === "object" ? failedOps.get(error) : undefined;
+}
+
+/** An error's outcome attribute: the daemon's code, or `failed` for a connection or protocol failure. */
+export function outcomeOf(error: unknown) {
+  return error instanceof EngineError ? error.code : "failed";
+}
+
+/** Whether the daemon was last reached (`up`), last missed (`down`), or not yet tried: for its connected, lost and back logs. */
+let daemonState: "unknown" | "up" | "down" = "unknown";
+
+function reached() {
+  if (daemonState === "up") return;
+  telemetry.log("info", "explorer.daemon", daemonState === "down" ? "daemon back" : "daemon connected");
+  daemonState = "up";
+}
+
+/** Nothing accepts on the socket, or the daemon went away mid-answer. */
+function unreachable(error: unknown) {
+  const code = (error as { code?: unknown })?.code;
+  return code === "ENOENT" || code === "ECONNREFUSED" || code === "ECONNRESET" || code === "EPIPE" ||
+    (error instanceof Error && (error.message === "Daemon disconnected" || error.message === "Daemon timeout"));
+}
+
+function missed(op: string, error: unknown) {
+  if (!unreachable(error) || daemonState === "down") return;
+  if (daemonState === "up") telemetry.log("warn", "explorer.daemon", "daemon lost", { operation: op, code: outcomeOf(error) });
+  daemonState = "down";
+}
+
+/**
+ * One request on its own connection, measured: a child span of the request's span and one `explorer.socket.duration` value
+ * by operation and outcome (Explorer ADR 0004 sections 2-3). A stream is measured until it ends.
+ */
 async function* exchange(
+  path: string,
+  scope: string,
+  op: Op | null,
+  args: object,
+  signal?: AbortSignal,
+) {
+  const operation = op ?? "handshake";
+  const run = (args as { run_id?: unknown }).run_id;
+  const span = telemetry.startSpan(operation, SpanKind.client, {
+    "explorer.daemon.operation": operation, ...(typeof run === "string" ? { run_id: run } : {}),
+  });
+  const started = performance.now();
+  let outcome = "ok";
+  try {
+    yield* connected(path, scope, op, args, signal);
+  } catch (error) {
+    // A stream the browser closed is cancelled, not failed.
+    outcome = signal?.aborted ? "cancelled" : outcomeOf(error);
+    if (error && typeof error === "object" && !failedOps.has(error)) failedOps.set(error, operation);
+    if (!signal?.aborted) missed(operation, error);
+    throw error;
+  } finally {
+    telemetry.record("explorer.socket.duration", "ms", performance.now() - started, { operation, outcome });
+    span.end({ "explorer.daemon.outcome": outcome }, outcome !== "ok" && outcome !== "cancelled");
+  }
+}
+
+/** One request on its own connection: hello, welcome, then the request when `op` is given, or the welcome itself when not. */
+async function* connected(
   path: string,
   scope: string,
   op: Op | null,
@@ -121,6 +190,7 @@ async function* exchange(
           throw new EngineError(error.code, error.message, error.details);
         }
         if (!ready && msg.type === "welcome" && msg.protocol === 1) {
+          reached();
           if (op === null) {
             yield msg;
             return;

@@ -4,6 +4,11 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- With `OTEL_EXPORTER_OTLP_ENDPOINT` set (loopback only unless
+  `CENTURION_OTLP_ALLOW_REMOTE=1`), the service sends its request and daemon
+  operation durations, open event streams, event-loop lag, memory, spans and
+  structured log records as OTLP JSON; off by default, with no OpenTelemetry
+  package (change P-82, Explorer ADR 0004).
 - The workspace page shows the run's live worktree when `centuriond` serves
   Centurion's workspace operations: a file tree that follows the agents'
   writes without a reload (`/runs/:id/workspace/events`), each file at
