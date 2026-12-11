@@ -1,0 +1,355 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { request } from "node:http";
+import { join } from "node:path";
+import test from "node:test";
+import { exportJWK, generateKeyPair } from "jose";
+import { actionsEnabled, requestKey } from "../dist/actions.js";
+import { messages, mutate, mutationOps, query } from "../dist/engine.js";
+import { gateReference } from "../dist/gates.js";
+import { routes } from "../dist/server.js";
+import { runner } from "./fake-centurion.mjs";
+import { fakeDaemon } from "./fake-daemon.mjs";
+
+// The action route (Explorer ADR 0001; spec, "Acting on a run"): its opt-in, the eval launch's protections, the review
+// step, idempotency through the review page's nonce, per-action visibility, and 405 on every other route.
+
+const runRecord = (id, root = id, parent = null, status = "waiting_user") => ({
+  id, definition_id: "wf", status, parent_run_id: parent, root_run_id: root,
+  last_event_sequence: 1, created_at: "t", updated_at: "t", input: null, result: null, error: null,
+});
+const question = (key, id) => ({ id, type: "question", prompt: gateReference(key), expires_at: null });
+const gateRow = (over) => ({
+  run_id: "kid", key: "phase-1.gate-0", name: "plan", summary: "Approve the plan?", answers: ["approve", "reject"],
+  opened_at_ms: 5, status: "open", ...over,
+});
+const owner = (grants, principal = "local") => ({ id: 1, kind: "person", name: "owner", principal, bundle: null, grants });
+const all = ["comment", "ready", "begin", "gate.answer", "steer", "manage"];
+
+async function start(env, state, gates = [gateRow(), gateRow({ key: "phase-0.gate-0", name: "spec", answers: ["approve", "reject", "revise"] })]) {
+  const dir = await mkdtemp("/tmp/explorer-act-");
+  const socket = join(dir, "d.sock");
+  const fake = await runner();
+  await fake.mode({ stdout: JSON.stringify({ format: "centurion.gates.v1", root_run_id: "$ROOT", gates, other_interactions: [] }) + "\n" });
+  const daemon = await fakeDaemon(socket, {
+    runs: [runRecord("root", "root", null, "waiting_children"), runRecord("kid", "root", "root")],
+    interactions: { kid: [question("phase-1.gate-0", "int-plan"), question("phase-0.gate-0", "int-spec")] },
+    actors: [owner(all)],
+    ...state,
+  });
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const origin = "http://127.0.0.1:" + port;
+  const web = spawn(process.execPath, ["dist/server.js"], {
+    env: { ...process.env, PORT: String(port), EXPLORER_SOCKET: socket, EXPLORER_SCOPE: "local", EXPLORER_HOSTED_CONFIG: "",
+      EXPLORER_CENTURION: fake.program, EXPLORER_CENTURION_STORE: fake.store, ...env },
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  for (let i = 0; i < 100; i++) {
+    if (web.exitCode !== null) throw Error("the service exited");
+    try {
+      await fetch(origin + "/style.css");
+      break;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  return {
+    origin, daemon, fake,
+    close: async () => {
+      web.kill();
+      await once(web, "exit");
+      daemon.close();
+      await fake.close();
+      await rm(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+const form = (fields) => new URLSearchParams(fields).toString();
+const post = (web, path, fields, headers = {}) => fetch(web.origin + path, {
+  method: "POST", body: typeof fields === "string" ? fields : form(fields),
+  headers: { Origin: web.origin, "Content-Type": "application/x-www-form-urlencoded", ...headers },
+  redirect: "manual",
+});
+const hidden = (page) => Object.fromEntries([...page.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"\/>/g)].map((m) => [m[1], m[2]
+  .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&amp;", "&")]));
+const on = { EXPLORER_ACTIONS: "1" };
+
+// A request with a Host header of our choosing, which fetch does not allow.
+const raw = (url, options) => new Promise((resolve, reject) => {
+  const req = request(url, options, (res) => {
+    res.resume();
+    res.on("end", () => resolve(res.statusCode));
+  });
+  req.on("error", reject);
+  req.end(options.body);
+});
+
+test("the route exists only locally with EXPLORER_ACTIONS=1, never hosted", () => {
+  assert.equal(actionsEnabled({}), false);
+  assert.equal(actionsEnabled({ EXPLORER_ACTIONS: "true" }), false);
+  assert.equal(actionsEnabled({ EXPLORER_ACTIONS: "1" }), true);
+  assert.equal(actionsEnabled({ EXPLORER_ACTIONS: "1", EXPLORER_HOSTED_CONFIG: "/etc/explorer.json" }), false);
+});
+
+test("a gate answer: the review page names gate, interaction, run and decision, and its form settles once", { timeout: 30000 }, async () => {
+  const web = await start(on);
+  try {
+    const path = "/runs/kid/actions";
+    const response = await fetch(web.origin + path + "?action=gate.answer&interaction=int-plan&decision=approve");
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-security-policy"), /form-action 'self'/);
+    const page = await response.text();
+    for (const fact of ["<dt>Gate</dt><dd><code>plan</code>", "<dt>Interaction</dt><dd><code>int-plan</code>",
+      "<dt>Run</dt><dd><code>kid</code>", "<dt>Decision</dt><dd><code>approve</code>"])
+      assert.ok(page.includes(fact), fact);
+    assert.match(page, /<form action="\/runs\/kid\/actions" method="post">/);
+    const fields = hidden(page);
+    assert.match(fields.nonce, /^[0-9a-f]{32}$/);
+    assert.deepEqual({ ...fields, nonce: undefined }, { action: "gate.answer", interaction: "int-plan", gate: "phase-1.gate-0", decision: "approve", nonce: undefined });
+    // Viewing the review page sent nothing.
+    assert.deepEqual(web.daemon.mutations(), []);
+
+    // The protections, each refused before anything is sent.
+    assert.equal((await post(web, path, fields, { Origin: "" })).status, 403);
+    assert.equal((await fetch(web.origin + path, { method: "POST", body: form(fields), headers: { "Content-Type": "application/x-www-form-urlencoded" } })).status, 403);
+    assert.equal((await post(web, path, fields, { Origin: "http://127.0.0.1:1" })).status, 403);
+    assert.equal((await post(web, path, fields, { Origin: "http://evil.example" })).status, 403);
+    const url = new URL(web.origin + path);
+    assert.equal(await raw(url, { method: "POST", headers: { Host: "evil.example:" + url.port, Origin: web.origin,
+      "Content-Type": "application/x-www-form-urlencoded" }, body: form(fields) }), 403);
+    assert.equal(await raw(new URL(web.origin + path + "?action=gate.answer&interaction=int-plan&decision=approve"),
+      { method: "GET", headers: { Host: "localhost:" + url.port } }), 403);
+    assert.equal((await post(web, path, form(fields), { "Content-Type": "text/plain" })).status, 415);
+    assert.equal((await post(web, path, form(fields), { "Content-Type": "multipart/form-data; boundary=x" })).status, 415);
+    assert.equal((await post(web, path, { ...fields, reason: "x".repeat(16 * 1024) })).status, 413);
+    assert.equal((await post(web, path, { ...fields, nonce: "" })).status, 400);
+    assert.equal((await post(web, path, { ...fields, nonce: "z".repeat(32) })).status, 400);
+    assert.equal((await post(web, path, { ...fields, extra: "1" })).status, 400);
+    assert.equal((await post(web, path, form(fields) + "&decision=reject")).status, 400);
+    assert.equal((await post(web, path, { ...fields, action: "interaction.answer" })).status, 400);
+    assert.equal((await post(web, path, { ...fields, decision: "revise" })).status, 400);
+    // The gate the form names must be the one the store joins with the question.
+    assert.equal((await post(web, path, { ...fields, gate: "phase-0.gate-0" })).status, 404);
+    assert.equal((await post(web, path, { ...fields, gate: "" })).status, 404);
+    assert.deepEqual(web.daemon.mutations(), []);
+
+    // Sent: once, as the configured scope, with the key derived from run, target, action, scope and nonce.
+    const first = await post(web, path, fields);
+    assert.equal(first.status, 200);
+    assert.match(first.headers.get("content-security-policy"), /form-action 'self'/);
+    const firstText = await first.text();
+    assert.match(firstText, /answer-1/);
+    const key = requestKey("kid", "int-plan", "gate.answer", "local", fields.nonce);
+    assert.deepEqual(web.daemon.mutations(), [{ op: "centurion.gate.answer", args: { target: "int-plan", decision: "approve", request_key: key } }]);
+    assert.equal(web.daemon.settled.length, 1);
+
+    // The same form again (a resubmit, a retry, a double click) is the replay of the first answer.
+    const second = await post(web, path, fields);
+    assert.equal(second.status, 200);
+    assert.match(await second.text(), /answer-1/);
+    assert.equal(web.daemon.settled.length, 1);
+    assert.deepEqual(web.daemon.mutations().map((frame) => frame.args.request_key), [key, key]);
+
+    // The same key with another body is conflict, shown with its code, and settles nothing.
+    const changed = await post(web, path, { ...fields, decision: "reject" });
+    assert.equal(changed.status, 409);
+    assert.match(await changed.text(), /<code>conflict<\/code>/);
+    assert.equal(web.daemon.settled.length, 1);
+    // Once settled, the gate has no review page, and a form naming a gate the store does not hold sends nothing.
+    assert.equal((await fetch(web.origin + path + "?action=gate.answer&interaction=int-plan&decision=approve")).status, 404);
+    assert.equal((await post(web, path, { ...fields, gate: "phase-7.gate-0" })).status, 404);
+    assert.equal(web.daemon.mutations().length, 3);
+  } finally {
+    await web.close();
+  }
+});
+
+test("a resubmit whose fields were changed after review is conflict, and a steer goes to the root with its note", { timeout: 30000 }, async () => {
+  const web = await start(on);
+  try {
+    const path = "/runs/kid/actions";
+    const note = "Stop <b>now</b> & 'rethink'";
+    const page = await (await fetch(web.origin + path + "?" + form({ action: "steer", note }))).text();
+    assert.ok(page.includes("<dt>Root run</dt><dd><code>root</code>"));
+    assert.ok(page.includes("Stop &lt;b&gt;now&lt;/b&gt; &amp; &#x27;rethink&#x27;"));
+    assert.doesNotMatch(page, /<b>now<\/b>/);
+    const fields = hidden(page);
+    assert.equal(fields.note, note);
+    assert.equal((await post(web, path, fields)).status, 200);
+    const key = requestKey("kid", "root", "steer", "local", fields.nonce);
+    assert.deepEqual(web.daemon.mutations().at(-1).args, { run_id: "root", note, request_key: key });
+    // The note edited, the nonce kept: the daemon refuses the other body, and the page says so with its code.
+    const edited = await post(web, path, { ...fields, note: "Something else" });
+    assert.equal(edited.status, 409);
+    assert.match(await edited.text(), /<code>conflict<\/code>/);
+    assert.equal(web.daemon.settled.length, 1);
+    // The note's bounds.
+    assert.equal((await fetch(web.origin + path + "?" + form({ action: "steer", note: " " }))).status, 400);
+    assert.equal((await fetch(web.origin + path + "?" + form({ action: "steer", note: "a\u0001" }))).status, 400);
+  } finally {
+    await web.close();
+  }
+});
+
+test("a form is offered and a POST accepted only for an action Explorer's actor holds", { timeout: 30000 }, async () => {
+  const gateAnswer = { action: "gate.answer", interaction: "int-plan", gate: "phase-1.gate-0", decision: "approve", nonce: "a".repeat(32) };
+  const specAnswer = { action: "gate.answer", interaction: "int-spec", gate: "phase-0.gate-0", decision: "approve", nonce: "b".repeat(32) };
+  const steer = { action: "steer", note: "go", nonce: "c".repeat(32) };
+  const cases = [
+    // The spec gate needs begin; any other gate gate.answer.
+    { actors: [owner(["begin", "steer"])], refused: [gateAnswer], allowed: [specAnswer, steer] },
+    { actors: [owner(["gate.answer", "steer"])], refused: [specAnswer], allowed: [gateAnswer, steer] },
+    { actors: [owner(["gate.answer", "begin"])], refused: [steer], allowed: [gateAnswer, specAnswer] },
+    // An unmapped scope, or one mapped twice, gets nothing; a workflow actor is never Explorer's.
+    { actors: [owner(all, "someone-else")], refused: [gateAnswer, specAnswer, steer], allowed: [] },
+    { actors: [owner(all), { ...owner(all), id: 2, name: "twin" }], refused: [gateAnswer, steer], allowed: [] },
+    { actors: [{ ...owner(all), kind: "workflow", principal: "local" }], refused: [steer], allowed: [] },
+  ];
+  for (const { actors, refused, allowed } of cases) {
+    const web = await start(on, { actors });
+    try {
+      for (const fields of refused) {
+        const { nonce, ...query } = fields;
+        const review = await fetch(web.origin + "/runs/kid/actions?" + form(query));
+        assert.equal(review.status, 403, JSON.stringify([actors, fields]));
+        assert.doesNotMatch(await review.text(), /<form action=/);
+        assert.equal((await post(web, "/runs/kid/actions", fields)).status, 403, JSON.stringify([actors, fields]));
+      }
+      assert.deepEqual(web.daemon.mutations(), []);
+      for (const fields of allowed) {
+        const { nonce, ...query } = fields;
+        assert.equal((await fetch(web.origin + "/runs/kid/actions?" + form(query))).status, 200, JSON.stringify([actors, fields]));
+      }
+    } finally {
+      await web.close();
+    }
+  }
+});
+
+test("without the operation in welcome.ops, for a run the scope cannot read, or for actions not offered, nothing is sent", { timeout: 30000 }, async () => {
+  const gateAnswer = { action: "gate.answer", interaction: "int-plan", gate: "phase-1.gate-0", decision: "approve", nonce: "a".repeat(32) };
+  // A daemon that is not centuriond lists none of Centurion's operations.
+  let web = await start(on, { ops: ["run.get", "run.list", "bundle.list"] });
+  try {
+    assert.equal((await fetch(web.origin + "/runs/kid/actions?action=gate.answer&interaction=int-plan&decision=approve")).status, 405);
+    assert.equal((await post(web, "/runs/kid/actions", gateAnswer)).status, 405);
+    assert.ok(!web.daemon.seen.some((frame) => frame.op.startsWith("centurion.")));
+  } finally {
+    await web.close();
+  }
+  web = await start(on);
+  try {
+    assert.equal((await post(web, "/runs/nope/actions", gateAnswer)).status, 404);
+    assert.equal((await post(web, "/runs/kid/actions", { ...gateAnswer, interaction: "int-other", gate: "phase-7.gate-0" })).status, 404);
+    assert.equal((await post(web, "/runs/kid/actions", { ...gateAnswer, interaction: "-x" })).status, 404);
+    // A gate the store does not record is not answered from Explorer, though the engine has a question.
+    web.daemon.world.interactions.kid.push({ id: "int-free", type: "question", prompt: "Free text?", expires_at: null });
+    assert.equal((await post(web, "/runs/kid/actions", { ...gateAnswer, interaction: "int-free" })).status, 404);
+    for (const action of ["spec.send", "spec.ready", "", "run.signal"]) {
+      assert.equal((await post(web, "/runs/kid/actions", { action, nonce: "a".repeat(32) })).status, 400, action);
+      assert.equal((await fetch(web.origin + "/runs/kid/actions?action=" + action)).status, 400, action);
+    }
+    assert.deepEqual(web.daemon.mutations(), []);
+    // An interaction that is not pending, under a gate the store holds, is the case of a resubmitted form: centuriond decides,
+    // here refusing it, and the page shows its code and reason.
+    const stale = await post(web, "/runs/kid/actions", { ...gateAnswer, interaction: "int-other" });
+    assert.equal(stale.status, 400);
+    assert.match(await stale.text(), /<code>invalid<\/code> \(<code>not_pending<\/code>\)/);
+    assert.equal(web.daemon.settled.length, 0);
+  } finally {
+    await web.close();
+  }
+});
+
+test("every route but the eval launch and the action route answers 405 to POST; with actions off the action route does too", { timeout: 60000 }, async () => {
+  const dirs = [await mkdtemp("/tmp/explorer-wb-"), await mkdtemp("/tmp/explorer-wbs-")];
+  const evals = { EXPLORER_EVAL_WORKBENCH: dirs[0], EXPLORER_EVAL_STORE: dirs[1] };
+  // Every example is a path its own route matches, and the table names each route once.
+  for (const route of routes) assert.ok(route.pattern.test(route.example), route.name);
+  assert.equal(new Set(routes.map((route) => route.name)).size, routes.length);
+  assert.deepEqual(routes.filter((route) => route.write).map((route) => route.name), ["evals", "actions"]);
+  for (const [env, writes] of [[{ ...on, ...evals }, ["evals", "actions"]], [evals, ["evals"]], [{}, []]]) {
+    const web = await start(env);
+    try {
+      for (const route of routes) {
+        for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+          // No content type: a write route refuses the body itself, and so sends and runs nothing.
+          const response = await fetch(web.origin + route.example, { method, headers: { Origin: web.origin } });
+          const expected = writes.includes(route.name) && method === "POST" ? 415 : 405;
+          if (route.name === "evals" && expected === 415) assert.equal(response.status, 400, route.name);
+          else assert.equal(response.status, expected, method + " " + route.name + " " + JSON.stringify(env));
+          if (response.status === 405) assert.equal(response.headers.get("allow"), writes.includes(route.name) ? "GET, POST" : "GET");
+        }
+      }
+      // A path no route matches takes GET only as well.
+      assert.equal((await fetch(web.origin + "/nowhere", { method: "POST", headers: { Origin: web.origin } })).status, 405);
+      if (!writes.includes("actions"))
+        assert.equal((await fetch(web.origin + "/runs/kid/actions?action=steer&note=x")).status, 404);
+      assert.deepEqual(web.daemon.mutations(), []);
+    } finally {
+      await web.close();
+    }
+  }
+  await Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+test("hosted, the action route does not exist whatever EXPLORER_ACTIONS says", { timeout: 30000 }, async () => {
+  const dir = await mkdtemp("/tmp/explorer-hosted-");
+  const { publicKey } = await generateKeyPair("ES256");
+  const policy = join(dir, "policy.json");
+  const origin = "https://explorer.example";
+  await writeFile(policy, JSON.stringify({
+    origin, issuer: "https://id.example", audience: "explorer",
+    jwks: { keys: [{ ...(await exportJWK(publicKey)), kid: "k", alg: "ES256" }] },
+    tenants: [{ id: "t", socket: join(dir, "d.sock"), members: [{ subject: "s", scope: "local" }] }],
+  }));
+  const web = await start({ ...on, EXPLORER_HOSTED_CONFIG: policy, EXPLORER_SOCKET: "" });
+  try {
+    const port = new URL(web.origin).port;
+    const at = (path) => new URL("http://127.0.0.1:" + port + path);
+    const headers = { Host: "explorer.example", Origin: origin, "Content-Type": "application/x-www-form-urlencoded" };
+    assert.equal(await raw(at("/runs/kid/actions"), { method: "POST", headers, body: "action=steer&note=x&nonce=" + "a".repeat(32) }), 405);
+    // The GET is no review page: without a token it is the gateway's refusal, as any page is.
+    assert.equal(await raw(at("/runs/kid/actions?action=steer&note=x"), { method: "GET", headers: { Host: "explorer.example" } }), 401);
+    assert.deepEqual(web.daemon.seen, []);
+  } finally {
+    await web.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the read client refuses every mutation before it writes to the socket, and mutate refuses reads and keyless calls", { timeout: 10000 }, async () => {
+  const dir = await mkdtemp("/tmp/explorer-rc-");
+  const socket = join(dir, "d.sock");
+  const daemon = await fakeDaemon(socket, {});
+  try {
+    for (const op of mutationOps) {
+      await assert.rejects(query(socket, "local", op, { request_key: "k" }), (error) => error.code === "invalid", op);
+      await assert.rejects(messages(socket, "local", op, { request_key: "k" }).next(), (error) => error.code === "invalid", op);
+    }
+    await assert.rejects(mutate(socket, "local", "run.get", { request_key: "k" }), (error) => error.code === "invalid");
+    await assert.rejects(mutate(socket, "local", "centurion.steer", { run_id: "r", note: "n" }), (error) => error.code === "invalid");
+    await assert.rejects(mutate(socket, "local", "centurion.steer", { request_key: "k".repeat(129) }), (error) => error.code === "invalid");
+    assert.deepEqual(daemon.seen, []);
+    // The reads still read, and Centurion's actor list is a read.
+    assert.deepEqual(await query(socket, "local", "centurion.actor.list", {}), { actors: [] });
+  } finally {
+    daemon.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("only the action module sends a mutation", async () => {
+  const dir = new URL("../src/", import.meta.url);
+  const names = [...mutationOps, "mutate"];
+  for (const file of await readdir(dir)) {
+    if (!/\.tsx?$/.test(file) || file === "engine.ts" || file === "actions.tsx") continue;
+    const source = await readFile(new URL(file, dir), "utf8");
+    for (const name of names)
+      assert.ok(!new RegExp("\\b" + name.replaceAll(".", "\\.") + "\\b").test(source), file + " names " + name);
+  }
+  assert.match(await readFile(new URL("actions.tsx", dir), "utf8"), /import \{[^}]*\bmutate\b[^}]*\} from "\.\/engine\.js"/);
+});

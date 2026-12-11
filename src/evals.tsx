@@ -213,14 +213,22 @@ function page(state: Dashboard, url: URL) {
   </>, "evals");
 }
 
-async function formData(req: IncomingMessage) {
+/** A form that is not URL-encoded, or is past its limit. `status` is the HTTP answer the action route gives it. */
+export class FormRefused extends Error {
+  constructor(readonly status: 413 | 415, message: string) {
+    super(message);
+  }
+}
+
+/** The body of a same-origin form POST: URL-encoded only, at most `limit` bytes (16 KiB, the eval launch's). */
+export async function formData(req: IncomingMessage, limit = 16 * 1024, what = "Eval settings") {
   if (req.headers["content-type"]?.split(";")[0] !== "application/x-www-form-urlencoded")
-    throw Error("Submit an eval form.");
+    throw new FormRefused(415, "Submit the form as a URL-encoded form.");
   let body = "";
   req.setEncoding("utf8");
   for await (const chunk of req) {
     body += chunk;
-    if (Buffer.byteLength(body) > 16 * 1024) throw Error("Eval settings exceed the form limit.");
+    if (Buffer.byteLength(body) > limit) throw new FormRefused(413, what + " exceed the form limit.");
   }
   return new URLSearchParams(body);
 }
