@@ -4,6 +4,12 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- The workspace page shows the run's live worktree when `centuriond` serves
+  Centurion's workspace operations: a file tree that follows the agents'
+  writes without a reload (`/runs/:id/workspace/events`), each file at
+  `/runs/:id/workspace/file`, and a version picker that opens the workspace
+  as it stood at a spec version, each file marked `exact`, `diff_only`,
+  `not_recorded` or `no_snapshot` (change P-81, Explorer ADR 0003).
 - With the action route on, the workspace page's Spec section drafts comments
   of the four kinds in the tab (`sessionStorage`), sends them as one batch
   through the review page and `centurion.spec.send`, flags drafts on an

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cp, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
@@ -346,3 +347,171 @@ test(
     }, { centurion: host, daemonCommand: centuriond, actions: true });
   },
 );
+
+// The live workspace (EX19, Explorer ADR 0003) against a real `centuriond` that Explorer starts (Centurion ADR-0103). The test
+// writes a bundle of its own: a run records spec version 1 before any snapshot, then the fake claude edits NOTES.md (not
+// committed), a snapshot is taken and version 2 recorded; then an agent writes 300 files, so the next snapshot is truncated,
+// and version 3 is recorded. A last agent call writes LIVE.txt into the worktree and removes it again, each when the test says
+// so, while the page is open. Explorer must show it appear and disappear without a reload, and show each version's files in the
+// state the daemon gives. Set CENTURIOND_BIN to the `centuriond` of the CENTURION_BIN build.
+test(
+  "the live tree follows the agent's writes without a reload, and the version picker shows exact, diff_only, not_recorded and no_snapshot",
+  { timeout: 180000 },
+  async () => {
+    const centuriond = process.env.CENTURIOND_BIN;
+    assert.ok(host && claude && centuriond, "Set CENTURION_BIN, CENTURIOND_BIN and CENTURION_FAKE_CLAUDE");
+    const scratch = await realpath(await mkdtemp(join(tmpdir(), "explorer-live-ws-")));
+    const flags = join(scratch, "flags");
+    await mkdir(flags);
+    // The agent: the fake claude, after the two acts this case needs. Its environment is the agent's, so the paths are written in.
+    const agent = join(scratch, "agent");
+    await writeFile(agent, [
+      "#!/bin/sh",
+      "for last; do :; done",
+      'case "$last" in',
+      '*many-files*) i=0; while [ $i -lt 300 ]; do echo "file $i" > "bulk-$i.txt"; i=$((i+1)); done ;;',
+      "*live-file*)",
+      `  while [ ! -e ${JSON.stringify(join(flags, "write"))} ]; do sleep 0.1; done`,
+      '  echo "written by the agent" > LIVE.txt',
+      `  while [ ! -e ${JSON.stringify(join(flags, "remove"))} ]; do sleep 0.1; done`,
+      "  rm -f LIVE.txt ;;",
+      "esac",
+      `exec ${JSON.stringify(claude)} "$@"`,
+      "",
+    ].join("\n"));
+    await chmod(agent, 0o755);
+    const saved = { workflow: process.env.CENTURION_WORKFLOW, claude: process.env.CENTURION_CLAUDE, worktrees: process.env.CENTURION_WORKTREES };
+    process.env.CENTURION_WORKFLOW = host;
+    process.env.CENTURION_CLAUDE = agent;
+    process.env.CENTURION_WORKTREES = join(scratch, "worktrees");
+    try {
+      await withExplorer(async ({ dir, cli, origin, page, env }) => {
+        const text = (selector) => page.$eval(selector, (el) => el.innerText);
+        const history = async (run) => JSON.parse((await execute(host, ["--database", join(dir, "runs.db"), "--json", "annotate", "history", run], { env })).stdout);
+        const rows = () => page.$$eval("tbody.live-files tr", (trs) => trs.map((tr) => tr.dataset.path));
+        // Explorer starts centuriond; the run starts through it and stops in its last agent call, which waits for the test.
+        await page.goto(origin + "/runs");
+        const started = await cli("run", "start", "workflow-live", "--input", '{"mode":"live"}');
+        const run = started.id ?? started.run_id ?? started.run?.id;
+        assert.ok(run, JSON.stringify(started));
+        let held;
+        for (let i = 0; i < 300; i++) {
+          held = (await history(run).catch(() => ({ conductors: [] }))).conductors[0];
+          if (held?.versions.length === 3) break;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        assert.deepEqual(held.versions.map((version) => version.revision), [1, 2, 3]);
+
+        // The live tree: tracked and untracked files, no ignored one, and the watch script on the page.
+        await page.goto(origin + "/runs/" + run + "/workspace");
+        await page.waitForSelector("tbody.live-files tr[data-path='NOTES.md']");
+        const listed = await rows();
+        for (const path of ["NOTES.md", "SPEC.md", "NEW.txt", ".gitignore", "bulk-0.txt"]) assert.ok(listed.includes(path), path);
+        assert.ok(!listed.includes("build.log"), "an ignored file is not listed");
+        await page.waitForFunction(() => /Live: changes appear/.test(document.querySelector(".live-status")?.textContent ?? ""));
+        // A file the agent writes appears without a reload, and goes when the agent removes it.
+        await page.evaluate(() => { window.notReloaded = true; });
+        await writeFile(join(flags, "write"), "");
+        await page.waitForSelector("tbody.live-files tr[data-path='LIVE.txt']", { timeout: 10000 });
+        await writeFile(join(flags, "remove"), "");
+        await page.waitForFunction(() => !document.querySelector("tbody.live-files tr[data-path='LIVE.txt']"), { timeout: 10000 });
+        assert.equal(await page.evaluate(() => window.notReloaded), true, "the page was not reloaded");
+
+        // A live file opens from the tree, as text.
+        await Promise.all([page.waitForNavigation(), page.click("tbody.live-files tr[data-path='NOTES.md'] a")]);
+        assert.match(await text(".file-state"), /^Live/);
+        assert.match(await text("pre.workspace-file"), /The agent added this line\./);
+        await page.goBack();
+
+        // The version picker. Version 2: the spec file is the stored text, an unlisted file is git's, and the uncommitted edit
+        // to NOTES.md is only its diff.
+        const conductor = held.conductor_run_id;
+        const at = (revision) => conductor + ":" + revision;
+        const fileAt = async (path, revision) => {
+          const response = await page.goto(origin + "/runs/" + run + "/workspace/file?" + new URLSearchParams({ path, at: at(revision) }));
+          assert.equal(response.status(), 200, path + " at " + revision);
+          return page.$eval(".file-state", (el) => el.dataset.state);
+        };
+        await page.waitForSelector("nav[aria-label='Spec versions']");
+        await Promise.all([page.waitForNavigation(), page.click(`nav[aria-label='Spec versions'] li[data-version='${at(2)}'] a`)]);
+        assert.match(await text("#files-title"), /Files at revision 2/);
+        const atTwo = await page.$$eval("table[aria-label='Workspace files at this version'] tbody tr", (trs) => trs.map((tr) => tr.dataset.path));
+        assert.ok(atTwo.includes("NOTES.md") && atTwo.includes("SPEC.md"), JSON.stringify(atTwo));
+        assert.equal(await fileAt("SPEC.md", 2), "exact");
+        assert.match(await text(".file-state"), /the text of the spec the store recorded/);
+        assert.equal((await page.$eval("pre.workspace-file", (el) => el.textContent)), held.versions[1].text);
+        assert.equal(await fileAt(".gitignore", 2), "exact");
+        assert.match(await text(".file-state"), /as git holds it/);
+        assert.equal(await fileAt("NOTES.md", 2), "diff_only");
+        assert.match(await text(".workspace-diff"), /\+The agent added this line\./);
+        // Version 3 follows a truncated snapshot: NOTES.md's bytes are not recorded. Version 1 precedes every snapshot.
+        assert.equal(await fileAt("NOTES.md", 3), "not_recorded");
+        assert.equal(await fileAt("NOTES.md", 1), "no_snapshot");
+        assert.equal(await fileAt("SPEC.md", 1), "exact");
+
+        // Read only: the page has no form in its files section, and the live routes refuse a write.
+        await page.goto(origin + "/runs/" + run + "/workspace");
+        assert.equal(await page.$("section.workspace-files form, section.workspace-files button"), null);
+        for (const path of ["/workspace", "/workspace/file?path=NOTES.md", "/workspace/events"])
+          assert.equal((await fetch(origin + "/runs/" + run + path, { method: "POST", headers: { Origin: origin } })).status, 405, path);
+      }, async ({ dir }) => {
+        await mkdir(join(dir, "repo"));
+        const repository = await realpath(join(dir, "repo"));
+        const git = (...args) => execute("git", ["-C", repository, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+          "-c", "commit.gpgsign=false", ...args]);
+        await git("init", "-q", "-b", "main");
+        await writeFile(join(repository, "NOTES.md"), "The colour of the sky is teal.\n");
+        await writeFile(join(repository, "SPEC.md"), "# Spec\n\nThe sky is a colour.\n");
+        await writeFile(join(repository, ".gitignore"), "*.log\n");
+        await git("add", "-A");
+        await git("commit", "-q", "-m", "init");
+        const installed = join(dir, "bundle");
+        await mkdir(installed);
+        await writeFile(join(installed, "main.lua"), liveBundle);
+        await writeFile(join(installed, "bundle.json"), JSON.stringify(liveManifest(repository), null, 2));
+        await execute(host, ["--database", join(dir, "runs.db"), "bundle", "install", installed]);
+      }, { centurion: host, daemonCommand: centuriond });
+    } finally {
+      for (const [name, value] of [["CENTURION_WORKFLOW", saved.workflow], ["CENTURION_CLAUDE", saved.claude], ["CENTURION_WORKTREES", saved.worktrees]])
+        value === undefined ? delete process.env[name] : (process.env[name] = value);
+      await rm(scratch, { recursive: true, force: true });
+    }
+  },
+);
+
+const liveBundle = `-- Explorer's live workspace case: spec versions around two snapshots, then an agent call that writes and removes LIVE.txt.
+local wf = require("centurion.workflow")
+local LIMITS = { max_budget_usd = 0.5, deadline_ms = 120000 }
+wf.agent("ok-text", LIMITS)
+local first = wf.spec_version("SPEC.md")
+wf.agent("edit-files", LIMITS)
+wf.changes("edited")
+local second = wf.spec_version("SPEC.md")
+wf.agent("many-files ok-text", LIMITS)
+wf.changes("many")
+local third = wf.spec_version("SPEC.md")
+wf.agent("live-file ok-text", LIMITS)
+return wf.finish({ first = first.revision, second = second.revision, third = third.revision })
+`;
+
+const liveManifest = (repository) => ({
+  schema_version: 1,
+  name: "workflow-live",
+  version: 1,
+  entry: "main.lua",
+  lua_version: "5.5",
+  engine_version: "lua-5.5-v11",
+  input_contract: { schema_version: 1, additional_properties: true, required: { mode: "string" } },
+  authorized_principals: ["local"],
+  grants: [
+    {
+      capability: "agent.run",
+      limits: {
+        repository, vendors: ["claude"], models: ["haiku"], efforts: ["low"], tools: ["Read", "Grep", "Glob"],
+        max_budget_usd: 0.5, max_deadline_ms: 120000,
+      },
+    },
+    { capability: "workspace.changes", limits: { repository } },
+    { capability: "store.document", limits: { repository } },
+  ],
+});

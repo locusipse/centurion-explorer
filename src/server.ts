@@ -22,7 +22,8 @@ import { comparison } from "./compare.js";
 import { collect } from "./workspace-data.js";
 import { runGates, treeGates } from "./gates-data.js";
 import type { GatesView } from "./gates.js";
-import { select, workspacePage } from "./workspace.js";
+import { select, workspaceFilePage, workspacePage, type LivePart } from "./workspace.js";
+import { liveServed, parseAt, pathShape, readWorkspaceFile, readTree, servedOps, streamWorkspace } from "./workspace-live.js";
 
 import { loadPolicy, type Source } from "./hosted.js";
 
@@ -111,6 +112,8 @@ const playerAssets = new Map([
   ["/process-output.js", {type:"text/javascript", bytes:readFileSync(new URL("./process-output.js",import.meta.url))}],
   // Comment drafts in the tab's sessionStorage (Explorer ADR 0001 section 7). Served always; it acts only on a page with drafts.
   ["/spec-drafts.js", {type:"text/javascript", bytes:readFileSync(new URL("./spec-drafts.js",import.meta.url))}],
+  // The live file tree's updates from the watch (Explorer ADR 0003). Served always; it acts only on a page with a live tree.
+  ["/workspace-watch.js", {type:"text/javascript", bytes:readFileSync(new URL("./workspace-watch.js",import.meta.url))}],
   [
     "/player.js",
     {
@@ -170,6 +173,8 @@ export const routes: readonly { name: string; pattern: RegExp; example: string; 
   { name: "recording", pattern: /^\/runs\/[^/]+\/logs\/recordings\/[1-9]\d*$/, example: "/runs/r1/logs/recordings/1" },
   { name: "logs", pattern: /^\/runs\/[^/]+\/logs$/, example: "/runs/r1/logs" },
   { name: "workspace", pattern: /^\/runs\/[^/]+\/workspace$/, example: "/runs/r1/workspace" },
+  { name: "workspace file", pattern: /^\/runs\/[^/]+\/workspace\/file$/, example: "/runs/r1/workspace/file" },
+  { name: "workspace events", pattern: /^\/runs\/[^/]+\/workspace\/events$/, example: "/runs/r1/workspace/events" },
   { name: "stage interactions", pattern: /^\/runs\/[^/]+\/flow\/interactions$/, example: "/runs/r1/flow/interactions" },
   { name: "stage calls", pattern: /^\/runs\/[^/]+\/flow\/calls$/, example: "/runs/r1/flow/calls" },
   { name: "flow", pattern: /^\/runs\/[^/]+\/flow$/, example: "/runs/r1/flow" },
@@ -430,16 +435,46 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
       }
       return;
     }
+    // The live workspace (Explorer ADR 0003): the file and the watch go to `centuriond` with the run id as given, and the path
+    // only as an argument after a shape check. The daemon confines it; Explorer reads no disk and runs no git.
+    const liveFile = /^\/runs\/([^/]+)\/workspace\/file$/.exec(url.pathname);
+    if (liveFile) {
+      const runParam = decodeURIComponent(liveFile[1]);
+      const path = url.searchParams.get("path");
+      const rawAt = url.searchParams.get("at");
+      const at = parseAt(rawAt);
+      if (!liveServed(await servedOps(source))) {
+        res.writeHead(404).end(workspaceFilePage(runParam, path ?? "", undefined, { state: "refused", code: "unsupported", message: "unsupported" }));
+        return;
+      }
+      if (!pathShape(path) || (rawAt !== null && !at)) {
+        const reason = pathShape(path) ? "at" : "path_refused";
+        res.writeHead(400).end(workspaceFilePage(runParam, path ?? "", undefined, { state: "refused", code: "invalid", reason, message: "invalid" }));
+        return;
+      }
+      const read = await readWorkspaceFile(source, runParam, path, at);
+      const status = read.state === "ok" ? 200 : read.code === "not_found" ? 404 : read.code === "invalid" ? 400 : 502;
+      res.writeHead(status).end(workspaceFilePage(runParam, path, at, read));
+      return;
+    }
+    const liveEvents = /^\/runs\/([^/]+)\/workspace\/events$/.exec(url.pathname);
+    if (liveEvents) {
+      await streamWorkspace(res, source, decodeURIComponent(liveEvents[1]));
+      return;
+    }
     const workspace = /^\/runs\/([^/]+)\/workspace$/.exec(url.pathname);
     if (workspace) {
       const { run } = await query<Detail>(socket, scope, "run.get", { run_id: decodeURIComponent(workspace[1]) });
       // Everything on the page is read through the Centurion program from its store, for the root of the run `run.get` returned.
-      const view = await collect(source, run);
+      // The live part is read from `centuriond` when its welcome lists the workspace operations (Explorer ADR 0003).
+      const [view, ops] = await Promise.all([collect(source, run), servedOps(source)]);
+      const at = parseAt(url.searchParams.get("at"));
+      const live: LivePart | undefined = liveServed(ops) ? { tree: await readTree(source, run.id, at), at } : undefined;
       const chosen = view.snapshots.state === "ok" ? select(view.snapshots.value, url.searchParams.get("run"), url.searchParams.get("key")) : undefined;
       // With the action route on, a recorded version offers drafting and sending a batch, and marking it ready, per grant.
       const versioned = view.spec?.state === "ok" && view.spec.history.conductors.some((each) => each.versions.length > 0);
       const offers = actions && versioned ? await offeredGrants(local, specOffer).catch(() => new Set<string>()) : new Set<string>();
-      res.end(workspacePage(view, chosen, offers));
+      res.end(workspacePage(view, chosen, offers, live));
       return;
     }
     const stageInteractions = /^\/runs\/([^/]+)\/flow\/interactions$/.exec(url.pathname);
