@@ -7,9 +7,11 @@ import { artifacts, retainedBytes } from "./artifact.js";
 import { captureReasons, loadRecording, receiptDigest, sessionCall } from "./recording.js";
 import { activityLogs, recordingPage, type Effect } from "./logs.js";
 import { streamHistory } from "./stream.js";
-import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { fileURLToPath } from "node:url";
+import { actionsEnabled, serveActions } from "./actions.js";
 import { query, EngineError, type Detail, type RunPage } from "./engine.js";
 import { layout, listing, detail, flowPage, statuses, isFinal } from "./pages.js";
 import { listTerminals, readTerminal, terminalId } from "./terminal.js";
@@ -69,7 +71,16 @@ const local: Source = {
   recordings: process.env.EXPLORER_RECORDINGS_DIR,
   centurion: centurionSettings(process.env.EXPLORER_CENTURION, process.env.EXPLORER_CENTURION_STORE, process.env.EXPLORER_CENTURION_DATABASE),
 };
-if (!policyPath && !local.socket) throw Error("Set EXPLORER_SOCKET or EXPLORER_HOSTED_CONFIG");
+// Run as the program, the service starts; imported (by a test reading the route table), it does nothing.
+const main = (() => {
+  try {
+    return realpathSync(process.argv[1] ?? "") === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+})();
+if (main && !policyPath && !local.socket) throw Error("Set EXPLORER_SOCKET or EXPLORER_HOSTED_CONFIG");
+const actions = actionsEnabled(process.env);
 const port = Number(process.env.PORT ?? 4317);
 const origin = policyPath ? loadPolicy(policyPath).origin : "http://127.0.0.1:" + port;
 const host = new URL(origin).host;
@@ -121,7 +132,46 @@ const playerAssets = new Map([
     },
   ],
 ]);
-createServer(async (req, res) => {
+/**
+ * Every route Explorer serves. Each answers GET only, and 405 to any other method, except the two write routes, which also
+ * take a POST when they are switched on: the eval launch (with an eval runner configured) and the action route (with
+ * `EXPLORER_ACTIONS=1`, never hosted; Explorer ADR 0001). `example` is a path the route matches, for the test that walks
+ * the table. A path that matches no route is GET only as well.
+ */
+export const routes: readonly { name: string; pattern: RegExp; example: string; write?: "evals" | "actions" }[] = [
+  { name: "evals", pattern: /^\/evals$/, example: "/evals", write: "evals" },
+  { name: "eval job script", pattern: /^\/eval-job\.js$/, example: "/eval-job.js" },
+  { name: "actions", pattern: /^\/runs\/[^/]+\/actions$/, example: "/runs/r1/actions", write: "actions" },
+  { name: "history script", pattern: /^\/history\.js$/, example: "/history.js" },
+  ...[...playerAssets.keys()].map((path) => ({ name: "asset " + path, pattern: new RegExp("^" + path.replaceAll(".", "\\.") + "$"), example: path })),
+  { name: "terminals", pattern: /^\/runs\/[^/]+\/terminals(?:\/[^/]+(?:\/screen)?)?$/, example: "/runs/r1/terminals" },
+  { name: "process output", pattern: /^\/runs\/[^/]+\/logs\/output\/[1-9]\d*(?:\/rows)?$/, example: "/runs/r1/logs/output/1" },
+  { name: "artifact", pattern: /^\/runs\/[^/]+\/logs\/artifacts\/[1-9]\d*\/[0-9a-f]{64}\/[A-Za-z0-9_.-]+$/, example: "/runs/r1/logs/artifacts/1/" + "0".repeat(64) + "/a.txt" },
+  { name: "recording", pattern: /^\/runs\/[^/]+\/logs\/recordings\/[1-9]\d*$/, example: "/runs/r1/logs/recordings/1" },
+  { name: "logs", pattern: /^\/runs\/[^/]+\/logs$/, example: "/runs/r1/logs" },
+  { name: "workspace", pattern: /^\/runs\/[^/]+\/workspace$/, example: "/runs/r1/workspace" },
+  { name: "stage interactions", pattern: /^\/runs\/[^/]+\/flow\/interactions$/, example: "/runs/r1/flow/interactions" },
+  { name: "stage calls", pattern: /^\/runs\/[^/]+\/flow\/calls$/, example: "/runs/r1/flow/calls" },
+  { name: "flow", pattern: /^\/runs\/[^/]+\/flow$/, example: "/runs/r1/flow" },
+  { name: "events", pattern: /^\/runs\/[^/]+\/events$/, example: "/runs/r1/events" },
+  { name: "style", pattern: /^\/style\.css$/, example: "/style.css" },
+  { name: "bundles", pattern: /^\/bundles$/, example: "/bundles" },
+  { name: "bundle comparison", pattern: /^\/bundles\/[^/]+\/[1-9]\d*\/compare$/, example: "/bundles/b/1/compare" },
+  { name: "bundle", pattern: /^\/bundles\/[^/]+\/[1-9]\d*$/, example: "/bundles/b/1" },
+  { name: "bundle runs", pattern: /^\/bundles\/[^/]+\/[1-9]\d*\/runs$/, example: "/bundles/b/1/runs" },
+  { name: "overview", pattern: /^\/$/, example: "/" },
+  { name: "runs", pattern: /^\/runs$/, example: "/runs" },
+  { name: "compare", pattern: /^\/compare$/, example: "/compare" },
+  { name: "run", pattern: /^\/runs\/[^/]+$/, example: "/runs/r1" },
+];
+
+/** The methods a path takes: GET, and POST on a write route that is switched on. */
+function methods(path: string) {
+  const write = routes.find((route) => route.pattern.test(path))?.write;
+  return (write === "evals" && evalRunner) || (write === "actions" && actions) ? ["GET", "POST"] : ["GET"];
+}
+
+async function serve(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader(
@@ -139,6 +189,11 @@ createServer(async (req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   try {
     const url = new URL(req.url ?? "/", origin);
+    const allowed = methods(url.pathname);
+    if (!allowed.includes(req.method ?? "")) {
+      res.writeHead(405, { Allow: allowed.join(", ") }).end();
+      return;
+    }
     if (evalRunner && url.pathname === "/evals") {
       await serveEvals(req, res, url, origin, evalRunner);
       return;
@@ -148,8 +203,9 @@ createServer(async (req, res) => {
         .end(readFileSync(new URL("./eval-job.js", import.meta.url)));
       return;
     }
-    if (req.method !== "GET") {
-      res.writeHead(405, { Allow: "GET" }).end();
+    const action = /^\/runs\/([^/]+)\/actions$/.exec(url.pathname);
+    if (actions && action) {
+      await serveActions(req, res, url, origin, local, decodeURIComponent(action[1]));
       return;
     }
     let source = local;
@@ -517,6 +573,9 @@ createServer(async (req, res) => {
                 ] as const);
     res.writeHead(status).end(layout("Explorer", message));
   }
-}).listen(port, "127.0.0.1", () =>
-  console.log("Centurion Explorer at " + origin + "/runs"),
-);
+}
+
+if (main)
+  createServer(serve).listen(port, "127.0.0.1", () =>
+    console.log("Centurion Explorer at " + origin + "/runs"),
+  );

@@ -1,6 +1,6 @@
 # Centurion Explorer
 
-Explorer is a read-only web viewer. Consult the [project-standards](https://github.com/locusipse/project-standards) for documentation and git conventions.
+Explorer is a web viewer that reads runs. It has two write routes, both off by default: the eval launch (`/evals`) and the action route (`/runs/:id/actions`, `EXPLORER_ACTIONS=1`, local only, never hosted; Explorer ADR 0001, change P-80). Every other route answers 405 to anything but GET, and `routes` in `src/server.ts` lists them. Only `src/actions.tsx` sends a mutation; the read client in `src/engine.ts` refuses one. Consult the [project-standards](https://github.com/locusipse/project-standards) for documentation and git conventions.
 
 Centurion Explorer's [spec](https://github.com/locusipse/products/blob/main/centurion-explorer/specs/spec.md), [architecture](https://github.com/locusipse/products/blob/main/centurion-explorer/architecture/architecture.md)
 and [ADRs](https://github.com/locusipse/products/blob/main/centurion-explorer/adrs/README.md) moved to products in change P-53
@@ -24,6 +24,7 @@ the same change ID; a lasting decision gets an ADR there.
 | Architecture decisions and upstream contracts | [Decision references](https://github.com/locusipse/products/blob/main/centurion-explorer/adrs/README.md) |
 | How to use each feature: recordings, live terminals, artifacts, hosted review, process output, stage documents, browser tests | [Guides](docs/guides/) |
 | What changed in each release | [Changelog](CHANGELOG.md) |
+| The action route: its opt-in, protections, review page, request key and grants | [Feature specification](https://github.com/locusipse/products/blob/main/centurion-explorer/specs/spec.md) (Acting on a run), `src/actions.tsx`, `test/actions.test.mjs` against `test/fake-daemon.mjs` |
 | Upstream read operations | [Engine protocol](https://github.com/locusipse/centurion-engine/blob/main/docs/protocol.md) |
 | Branches, commits and pull requests | [Git rules](https://github.com/locusipse/project-standards/blob/main/general/git.md) |
 

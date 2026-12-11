@@ -5,6 +5,8 @@ export class EngineError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    /** The daemon's `details`, such as Centurion's refusal reason (`details.reason`). */
+    readonly details?: unknown,
   ) {
     super(message);
   }
@@ -50,10 +52,33 @@ function frame(value: unknown) {
   return Buffer.concat([header, body]);
 }
 
-export async function* messages(
+/** The engine's read operations Explorer uses, and Centurion's one read of its actors (Centurion ADR-0101). */
+export const readOps = [
+  "bundle.list", "bundle.get", "run.list", "run.get", "run.effects", "run.follow", "centurion.actor.list",
+] as const;
+/**
+ * Centurion's write operations on `centuriond` (Centurion ADR-0102). Only the action module sends them (Explorer ADR 0001
+ * section 6): the read client below refuses each of them before it writes to the socket.
+ */
+export const mutationOps = [
+  "centurion.gate.answer", "centurion.steer", "centurion.spec.send", "centurion.spec.ready",
+] as const;
+export type ReadOp = (typeof readOps)[number];
+export type MutationOp = (typeof mutationOps)[number];
+export type Op = ReadOp | MutationOp;
+
+const reads = new Set<string>(readOps);
+const mutations = new Set<string>(mutationOps);
+
+function readOnly(op: string) {
+  if (!reads.has(op)) throw new EngineError("invalid", "The read client sends no " + op);
+}
+
+/** One request on its own connection: hello, welcome, then the request when `op` is given, or the welcome itself when not. */
+async function* exchange(
   path: string,
   scope: string,
-  op: "bundle.list" | "bundle.get" | "run.list" | "run.get" | "run.effects" | "run.follow",
+  op: Op | null,
   args: object,
   signal?: AbortSignal,
 ) {
@@ -85,9 +110,13 @@ export async function* messages(
         pending = pending.subarray(length + 4);
         if (msg.type === "error" || msg.error) {
           const error = msg.error ?? msg;
-          throw new EngineError(error.code, error.message);
+          throw new EngineError(error.code, error.message, error.details);
         }
         if (!ready && msg.type === "welcome" && msg.protocol === 1) {
+          if (op === null) {
+            yield msg;
+            return;
+          }
           if (!msg.ops.includes(op)) throw new EngineError("unsupported", op);
           ready = true;
           if (op === "run.follow") clearTimeout(timeout);
@@ -104,13 +133,55 @@ export async function* messages(
   }
 }
 
+/** The messages of one read. A mutation name is refused before anything is written to the socket. */
+export async function* messages(
+  path: string,
+  scope: string,
+  op: ReadOp,
+  args: object,
+  signal?: AbortSignal,
+) {
+  readOnly(op);
+  yield* exchange(path, scope, op, args, signal);
+}
+
+/** The read client every read route uses. A mutation name is refused before anything is written to the socket. */
 export async function query<T>(
   path: string,
   scope: string,
-  op: "bundle.list" | "bundle.get" | "run.list" | "run.get" | "run.effects",
+  op: Exclude<ReadOp, "run.follow">,
   args: object,
 ): Promise<T> {
-  for await (const msg of messages(path, scope, op, args)) {
+  readOnly(op);
+  for await (const msg of exchange(path, scope, op, args)) {
+    if (msg.type === "response") return msg.result as T;
+    throw new Error("Expected a daemon response");
+  }
+  throw new Error("Daemon disconnected");
+}
+
+/** The operations the daemon on `path` lists in its `welcome`. */
+export async function operations(path: string, scope: string): Promise<string[]> {
+  for await (const msg of exchange(path, scope, null, {})) {
+    return Array.isArray(msg.ops) ? msg.ops.filter((op: unknown): op is string => typeof op === "string") : [];
+  }
+  throw new Error("Daemon disconnected");
+}
+
+/**
+ * Sends one of Centurion's write operations. Only the action module calls this (Explorer ADR 0001 section 6, asserted by a
+ * test): it refuses a read name, and a mutation without its request key.
+ */
+export async function mutate<T>(
+  path: string,
+  scope: string,
+  op: MutationOp,
+  args: { request_key: string } & object,
+): Promise<T> {
+  if (!mutations.has(op)) throw new EngineError("invalid", op + " is not a mutation");
+  if (typeof args.request_key !== "string" || !args.request_key || Buffer.byteLength(args.request_key) > 128)
+    throw new EngineError("invalid", "A mutation needs a request key");
+  for await (const msg of exchange(path, scope, op, args)) {
     if (msg.type === "response") return msg.result as T;
     throw new Error("Expected a daemon response");
   }
