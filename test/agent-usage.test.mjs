@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { activityLogs } from "../dist/logs.js";
+
+// The agent activity's version 2 result schema, copied byte for byte from Centurion
+// (`result_schema_v2` in src/host/agent_contract.cpp). Its digest is pinned so a change
+// to the recorded result fails here (ADR-0106 section 9, proposal 0017 check C10).
+const schemaText = readFileSync(new URL("fixtures/agent-result-v2.schema.json", import.meta.url), "utf8");
+const resultSchemaV2Sha256 = "ea7b6775719972baf71aeecc1feab8d4eecd2f5f25f8be809cd5eed2d65fb4e1";
+const calls = JSON.parse(readFileSync(new URL("fixtures/agent-run-v2-calls.json", import.meta.url), "utf8"));
+const text = (html) => html.replace(/<[^>]+>/g, "");
+
+// The subset of JSON Schema the result schema uses.
+function violations(schema, value, at = "") {
+  const type = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v);
+  const out = [];
+  if (schema.const !== undefined && value !== schema.const) out.push(at + " const");
+  if (schema.enum && !schema.enum.includes(value)) out.push(at + " enum");
+  if (schema.type) {
+    const types = [schema.type].flat();
+    const t = type(value);
+    if (!types.includes(t) && !(t === "integer" && types.includes("number"))) out.push(at + " type");
+  }
+  if (typeof value === "number" && schema.minimum !== undefined && value < schema.minimum) out.push(at + " minimum");
+  if (typeof value === "string" && schema.maxLength !== undefined && value.length > schema.maxLength) out.push(at + " maxLength");
+  if (typeof value === "string" && schema.pattern && !new RegExp(schema.pattern).test(value)) out.push(at + " pattern");
+  if (Array.isArray(value)) {
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) out.push(at + " maxItems");
+    if (schema.items) value.forEach((item, i) => out.push(...violations(schema.items, item, at + "/" + i)));
+  } else if (value && typeof value === "object") {
+    for (const key of schema.required ?? []) if (!Object.hasOwn(value, key)) out.push(at + "/" + key + " required");
+    for (const [key, item] of Object.entries(value)) {
+      const sub = schema.properties?.[key];
+      if (sub) out.push(...violations(sub, item, at + "/" + key));
+      else if (schema.additionalProperties === false) out.push(at + "/" + key + " additional");
+    }
+  }
+  return out;
+}
+
+test("the fixture is built from the agent activity's version 2 result schema, whose digest is pinned", () => {
+  assert.equal(createHash("sha256").update(schemaText).digest("hex"), resultSchemaV2Sha256);
+  const schema = JSON.parse(schemaText);
+  for (const call of calls) assert.deepEqual(violations(schema, call.output), [], "call " + call.id);
+  assert.notDeepEqual(violations(schema, {...calls[1].output, cost_usd: "0"}), []);
+});
+
+test("usage counts agent.run calls by vendor and model, and a Codex cost is not reported", () => {
+  const html = activityLogs("run", "", calls);
+  const page = text(html);
+  assert.match(page, /Claude usage · claude-opus-5-5/);
+  assert.match(page, /Codex usage · gpt-6\.2-astra/);
+  assert.match(html, /Agent calls<\/dt><dd>1<\/dd>/);
+  assert.match(html, /Input tokens<\/dt><dd>1,200/);
+  assert.match(html, /Cost \(USD\)<\/dt><dd>0\.42/);
+  assert.match(html, /Input tokens \(includes cache reads\)<\/dt><dd>900/);
+  assert.match(html, /Cost \(USD\)<\/dt><dd>Not reported by Codex/);
+  assert.doesNotMatch(html, /Codex usage[^]*Cache write tokens/);
+});
+
+test("agent.run usage groups by model, skips reused calls and reads a version 1 call as Claude", () => {
+  const [claude, codex] = calls;
+  const html = activityLogs("run", "", [
+    claude,
+    {...claude, id: 3, reuses: 1},
+    {...claude, id: 4, input: {...claude.input, model: "claude-haiku-5"}, output: {...claude.output, model: "claude-haiku-5", cost_usd: 0.01}},
+    {...claude, id: 5, implementation: "agent.run/claude-headless@1",
+      input: {model: "claude-opus-5-5", prompt: "v1"},
+      output: {outcome: "completed", vendor: "claude", implementation: "agent.run/claude-headless@1", permission_denials: [], usage: {input_tokens: 5}}},
+    codex,
+    {...codex, id: 6, output: {...codex.output, usage: undefined}},
+  ]);
+  const page = text(html);
+  assert.match(page, /Claude usage · claude-opus-5-5Agent calls2Input tokens1,205/);
+  assert.match(page, /Cost \(USD\)0\.42 · reported for 1 of 2 calls/);
+  assert.match(page, /Claude usage · claude-haiku-5Agent calls1/);
+  assert.match(page, /Codex usage · gpt-6\.2-astraAgent calls2Input tokens \(includes cache reads\)900 · reported for 1 of 2 calls/);
+});
+
+test("the call view shows an agent call's vendor and its recorded commands", () => {
+  const html = activityLogs("run", "", calls);
+  const page = text(html);
+  assert.match(page, /VendorClaude/);
+  assert.match(page, /VendorCodex/);
+  assert.match(page, /Commands/);
+  assert.match(page, /make buildran · exit 0/);
+  assert.match(page, /make testran · exit 2/);
+  assert.match(page, /curl https:\/\/example\.com\/<script>denied/);
+  assert.match(page, /rm -rf buildfailed/);
+  assert.match(page, /More commands ran than were recorded/);
+  assert.doesNotMatch(html, /<script>"?<\/code>/);
+});
