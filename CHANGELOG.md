@@ -4,6 +4,11 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- The usage view (EX10) also counts the agent activity's `agent.run` calls,
+  grouped by vendor and model, with the number of calls in each group; a
+  Codex call's cost shows as not reported, never as zero. An agent call's
+  log entry names its vendor and lists the commands it recorded, each with
+  its status and exit code (change P-86, Centurion ADR-0106 and ADR-0107).
 - `GET /telemetry`, in local mode only, shows the service's own measurements
   over the last five minutes: p95 latency per route, open event streams,
   heap, resident memory and event-loop lag, the in-process aggregates of the

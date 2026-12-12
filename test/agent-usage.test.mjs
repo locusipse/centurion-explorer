@@ -57,7 +57,7 @@ test("usage counts agent.run calls by vendor and model, and a Codex cost is not 
   assert.match(html, /Cost \(USD\)<\/dt><dd>0\.42/);
   assert.match(html, /Input tokens \(includes cache reads\)<\/dt><dd>900/);
   assert.match(html, /Cost \(USD\)<\/dt><dd>Not reported by Codex/);
-  assert.doesNotMatch(html, /Codex usage[^]*Cache write tokens/);
+  assert.doesNotMatch(html.match(/<h3>Codex usage[^]*?<\/section>/)[0], /Cache write tokens/);
 });
 
 test("agent.run usage groups by model, skips reused calls and reads a version 1 call as Claude", () => {
@@ -87,8 +87,8 @@ test("the call view shows an agent call's vendor and its recorded commands", () 
   assert.match(page, /Commands/);
   assert.match(page, /make buildran · exit 0/);
   assert.match(page, /make testran · exit 2/);
-  assert.match(page, /curl https:\/\/example\.com\/<script>denied/);
+  assert.match(page, /curl https:\/\/example\.com\/&lt;script&gt;denied/);
   assert.match(page, /rm -rf buildfailed/);
   assert.match(page, /More commands ran than were recorded/);
-  assert.doesNotMatch(html, /<script>"?<\/code>/);
+  assert.doesNotMatch(html, /example\.com\/<script>/);
 });

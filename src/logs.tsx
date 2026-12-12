@@ -1,6 +1,6 @@
 import { Code } from "./code.js";
 import { artifacts } from "./artifact.js";
-import { Usage } from "./usage.js";
+import { Usage, agentVendor, vendorName } from "./usage.js";
 import {
   receiptDigest,
   sessionCall,
@@ -38,6 +38,64 @@ function grouped(calls: Effect[], key: "activity_id" | "attempt_id") {
   }
   return groups;
 }
+interface RecordedCommand {
+  command: string;
+  exit_code: number | null;
+  status: string;
+}
+// The commands an agent call recorded (ADR-0107 section 6): each one's text, status and exit code.
+function recordedCommands(call: Effect) {
+  const output = call.output as Record<string, unknown> | null | undefined;
+  if (call.capability !== "agent.run" || !output || typeof output !== "object")
+    return;
+  const list = output.commands;
+  if (!Array.isArray(list)) return;
+  return {
+    truncated: output.commands_truncated === true,
+    commands: list.filter(
+      (item): item is RecordedCommand =>
+        item !== null &&
+        typeof item === "object" &&
+        typeof item.command === "string" &&
+        typeof item.status === "string",
+    ),
+  };
+}
+function Commands({ call }: { call: Effect }) {
+  const recorded = recordedCommands(call);
+  if (!recorded) return null;
+  return (
+    <section className="commands">
+      <h4>Commands</h4>
+      {recorded.commands.length ? (
+        <ul>
+          {recorded.commands.map((item, i) => (
+            <li key={i}>
+              <code>{item.command}</code>
+              <span
+                className="status"
+                data-state={
+                  item.status === "ran" && item.exit_code === 0
+                    ? "completed"
+                    : "failed"
+                }
+              >
+                {item.status}
+                {typeof item.exit_code === "number" &&
+                  " · exit " + item.exit_code}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No commands recorded.</p>
+      )}
+      {recorded.truncated && (
+        <p>More commands ran than were recorded.</p>
+      )}
+    </section>
+  );
+}
 function Call({ call }: { call: Effect }) {
   const start = new Date(call.started_at_ms).toISOString();
   return (
@@ -69,6 +127,12 @@ function Call({ call }: { call: Effect }) {
         <dd>
           {call.implementation} · version {call.capability_version}
         </dd>
+        {call.capability === "agent.run" && (
+          <>
+            <dt>Vendor</dt>
+            <dd>{vendorName(agentVendor(call))}</dd>
+          </>
+        )}
         <dt>Rule</dt>
         <dd>{call.rule}</dd>
         <dt>Input digest</dt>
@@ -83,6 +147,7 @@ function Call({ call }: { call: Effect }) {
         )}
       </dl>
       <Usage calls={[call]} />
+      <Commands call={call} />
       {(["input", "output", "failure"] as const)
         .filter((key) => Object.hasOwn(call, key))
         .map((key) => (
