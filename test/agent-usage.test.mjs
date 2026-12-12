@@ -92,3 +92,21 @@ test("the call view shows an agent call's vendor and its recorded commands", () 
   assert.match(page, /More commands ran than were recorded/);
   assert.doesNotMatch(html, /example\.com\/<script>/);
 });
+
+test("an agent call with no recorded input or output takes its vendor from its implementation", () => {
+  const [claude, codex] = calls;
+  const metadata = {...codex, id: 7, capture: "metadata", input: undefined, output: undefined};
+  const running = {...codex, id: 8, state: "running", output: undefined};
+  const unrecorded = {...claude, id: 9, capture: "metadata", input: undefined, output: undefined};
+  for (const call of [metadata, running]) {
+    const page = text(activityLogs("run", "", [call]));
+    assert.match(page, /VendorCodex/, "call " + call.id);
+    assert.doesNotMatch(page, /VendorClaude|Claude usage/, "call " + call.id);
+    assert.match(page, /Codex usage · /, "call " + call.id);
+  }
+  const page = text(activityLogs("run", "", [unrecorded]));
+  assert.match(page, /VendorClaude/);
+  assert.match(page, /Claude usage · unknown modelAgent calls1/);
+  assert.match(text(activityLogs("run", "", [running])), /Codex usage · gpt-6\.2-astraAgent calls1/);
+  assert.match(text(activityLogs("run", "", [metadata])), /Codex usage · unknown modelAgent calls1/);
+});
