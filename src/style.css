@@ -567,3 +567,6 @@ main {
 .gate-answer label, .gate-steer label { display: block; }
 .gate-answer textarea, .gate-steer textarea { display: block; width: 100%; max-width: 40rem; }
 .gate-answer button { margin-right: .5rem; }
+.commands code {
+  margin-right: 0.5rem;
+}
