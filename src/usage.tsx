@@ -41,9 +41,19 @@ function measured(call: Effect, key: string) {
   return counted(object(output.model_usage)?.[key], key);
 }
 
-/// The vendor of an agent call: its result names it, a version 2 input names it, and a
-/// version 1 call is always Claude's.
+const implementations = [
+  ["agent.run/codex-exec@", "codex"],
+  ["agent.run/claude-headless@", "claude"],
+] as const;
+
+/// The vendor of an agent call. Its implementation names it, and is recorded even when the
+/// input and output are not (metadata capture, or a call still running); otherwise its
+/// result or a version 2 input names it, and a version 1 call is always Claude's.
 export function agentVendor(call: Effect) {
+  const known = implementations.find(([prefix]) =>
+    call.implementation?.startsWith(prefix),
+  );
+  if (known) return known[1];
   const named = object(call.output)?.vendor ?? object(call.input)?.vendor;
   return typeof named === "string" ? named : "claude";
 }
