@@ -2,7 +2,7 @@
 
 What changed in each tagged release of Centurion Explorer, newest first.
 
-## Unreleased
+## v0.2.0 (2026-12-13)
 
 - With neither `EXPLORER_SOCKET` nor `EXPLORER_HOSTED_CONFIG` set, the
   service no longer stops with "Set EXPLORER_SOCKET": it finds the database
