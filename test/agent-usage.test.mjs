@@ -153,3 +153,31 @@ test("a model turn's call view names its vendor and its kind", () => {
   assert.match(page, /Kindmodel/);
   assert.match(page, /turn\.call\/headless@1 · version 1/);
 });
+
+// An `anthropic` turn (Centurion ADR-0116 section 9, change P-110): usage under the turn contract's names, cache tokens
+// included, and `cost_usd` at list price (`api_list_price`) or null for a model the price table lacks (`api_unpriced`).
+function apiTurn(id, model, usage, cost) {
+  const call = turn(id, "anthropic", model, usage, cost);
+  call.output.model_calls[0].billing = cost === null ? "api_unpriced" : "api_list_price";
+  call.output.model_calls[0].backend_version = "2026-10-21";
+  call.output.content = [{type: "opaque", vendor: "anthropic", block: {type: "thinking", thinking: "", signature: "c2ln"}},
+    {type: "text", text: "teal"}];
+  return call;
+}
+
+test("usage counts Anthropic API turns with cache tokens at list price, and an unpriced model is said so", () => {
+  const html = activityLogs("run", "", [
+    apiTurn(11, "claude-opus-5-5",
+      {input_tokens: 100, output_tokens: 20, cache_read_tokens: 4000, cache_write_tokens: 300}, 0.0012),
+    apiTurn(12, "claude-opus-5-5",
+      {input_tokens: 50, output_tokens: 5, cache_read_tokens: 4300, cache_write_tokens: 0}, 0.0009),
+    apiTurn(13, "claude-haiku-5-5", {input_tokens: 10, output_tokens: 2, cache_read_tokens: 0, cache_write_tokens: 0}, null),
+  ]);
+  const page = text(html);
+  assert.match(page, /Anthropic API usage · claude-opus-5-5Model calls2Input tokens150Output tokens25/);
+  assert.match(page, /Cache read tokens8,300Cache write tokens300Cost \(USD, list price\)0\.0021/);
+  assert.match(page, /Anthropic API usage · claude-haiku-5-5Model calls1/);
+  assert.match(html.match(/<h3>Anthropic API usage · claude-haiku-5-5[^]*?<\/section>/)[0],
+    /Unpriced: the model is not in Centurion&#x27;s price table|Unpriced: the model is not in Centurion's price table/);
+  assert.match(text(activityLogs("run", "", [apiTurn(11, "claude-opus-5-5", {input_tokens: 1}, 0.1)])), /VendorAnthropic API/);
+});

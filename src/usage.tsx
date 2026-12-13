@@ -7,6 +7,8 @@ const profiles = new Map([
 const vendors = new Map([
   ["claude", "Claude"],
   ["codex", "Codex"],
+  // The Messages API itself (Centurion ADR-0116): cost at list price from Centurion's dated price table.
+  ["anthropic", "Anthropic API"],
 ]);
 const fields = [
   ["input_tokens", "Input tokens"],
@@ -183,19 +185,24 @@ export function Usage({ calls }: { calls: Effect[] }) {
                     : values
                         .reduce((total, value) => total + BigInt(value), 0n)
                         .toLocaleString("en-US");
-                // Codex reports no cost: an agent call's absent cost is not zero (ADR-0106 section 3).
+                // Codex reports no cost: an agent call's absent cost is not zero (ADR-0106 section 3). An Anthropic API
+                // turn on a model Centurion's price table lacks is billed api_unpriced, with no cost (ADR-0116 section 9).
                 const unreported =
                   model !== undefined &&
                   vendor === "Codex" &&
                   key === "cost_usd"
                     ? "Not reported by Codex"
-                    : "Unreported";
+                    : vendor === "Anthropic API" && key === "cost_usd"
+                      ? "Unpriced: the model is not in Centurion's price table"
+                      : "Unreported";
                 return (
                   <div key={key}>
                     <dt>
                       {vendor === "Codex" && key === "input_tokens"
                         ? "Input tokens (includes cache reads)"
-                        : label}
+                        : vendor === "Anthropic API" && key === "cost_usd"
+                          ? "Cost (USD, list price)"
+                          : label}
                     </dt>
                     <dd>
                       {values.length ? display : unreported}

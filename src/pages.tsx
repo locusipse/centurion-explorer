@@ -268,6 +268,29 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
           </details>
         ))}
       </section>
+      {!isFinal(run.status) && (
+        <section id="turns" aria-labelledby="turns-title">
+          <h2 id="turns-title">Streaming model turns</h2>
+          <p id="turns-state" role="status">
+            Reading…
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th>Activity</th>
+                <th>Model</th>
+                <th>Output tokens</th>
+                <th>Writing</th>
+                <th>Running for</th>
+                <th>Last event</th>
+              </tr>
+            </thead>
+            <tbody id="turns-rows" />
+          </table>
+          <script type="module" src="/turn-progress.js" />
+        </section>
+      )}
       <section aria-labelledby="history-title">
         <h2 id="history-title">Event history</h2>
         <p id="connection" role="status">

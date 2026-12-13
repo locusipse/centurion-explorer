@@ -24,6 +24,7 @@ import { endedTerminalPage, terminalList, terminalPage } from "./terminal-view.j
 
 import { comparison } from "./compare.js";
 import { collect } from "./workspace-data.js";
+import { readTurns } from "./turn-progress-data.js";
 import { runGates, treeGates } from "./gates-data.js";
 import type { GatesView } from "./gates.js";
 import { select, workspaceFilePage, workspacePage, type LivePart } from "./workspace.js";
@@ -121,6 +122,8 @@ const playerAssets = new Map([
     bytes: readFileSync(new URL("./flow-ui." + ext, import.meta.url)),
   }] as const),
   ["/process-output.js", {type:"text/javascript", bytes:readFileSync(new URL("./process-output.js",import.meta.url))}],
+  // The run page's streaming model turns (Centurion ADR-0116 section 10). Served always; it acts only on a page with the section.
+  ["/turn-progress.js", {type:"text/javascript", bytes:readFileSync(new URL("./turn-progress.js",import.meta.url))}],
   // Comment drafts in the tab's sessionStorage (Explorer ADR 0001 section 7). Served always; it acts only on a page with drafts.
   ["/spec-drafts.js", {type:"text/javascript", bytes:readFileSync(new URL("./spec-drafts.js",import.meta.url))}],
   // The live file tree's updates from the watch (Explorer ADR 0003). Served always; it acts only on a page with a live tree.
@@ -184,6 +187,7 @@ export const routes: readonly { name: string; template: string; pattern: RegExp;
   { name: "artifact", template: "/runs/:id/logs/artifacts/:call/:digest/:name", pattern: /^\/runs\/[^/]+\/logs\/artifacts\/[1-9]\d*\/[0-9a-f]{64}\/[A-Za-z0-9_.-]+$/, example: "/runs/r1/logs/artifacts/1/" + "0".repeat(64) + "/a.txt" },
   { name: "recording", template: "/runs/:id/logs/recordings/:call", pattern: /^\/runs\/[^/]+\/logs\/recordings\/[1-9]\d*$/, example: "/runs/r1/logs/recordings/1" },
   { name: "logs", template: "/runs/:id/logs", pattern: /^\/runs\/[^/]+\/logs$/, example: "/runs/r1/logs" },
+  { name: "streaming turns", template: "/runs/:id/turns", pattern: /^\/runs\/[^/]+\/turns$/, example: "/runs/r1/turns" },
   { name: "workspace", template: "/runs/:id/workspace", pattern: /^\/runs\/[^/]+\/workspace$/, example: "/runs/r1/workspace" },
   { name: "workspace file", template: "/runs/:id/workspace/file", pattern: /^\/runs\/[^/]+\/workspace\/file$/, example: "/runs/r1/workspace/file" },
   { name: "workspace events", template: "/runs/:id/workspace/events", pattern: /^\/runs\/[^/]+\/workspace\/events$/, example: "/runs/r1/workspace/events" },
@@ -531,6 +535,19 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       const versioned = view.spec?.state === "ok" && view.spec.history.conductors.some((each) => each.versions.length > 0);
       const offers = actions && versioned ? await offeredGrants(local, specOffer).catch(() => new Set<string>()) : new Set<string>();
       res.end(workspacePage(view, chosen, offers, live));
+      return;
+    }
+    const streaming = /^\/runs\/([^/]+)\/turns$/.exec(url.pathname);
+    if (streaming) {
+      // The run tree's streaming model turns, read through the Centurion program from its store for the root of the run
+      // `run.get` returned (Centurion ADR-0116 section 10). The page polls this while the run is not finished.
+      const { run } = await query<Detail>(socket, scope, "run.get", { run_id: decodeURIComponent(streaming[1]) });
+      const read = await readTurns(source.centurion, run.root_run_id);
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({
+        finished: isFinal(run.status),
+        state: read.state,
+        turns: read.state === "ok" ? read.value : [],
+      }));
       return;
     }
     const stageInteractions = /^\/runs\/([^/]+)\/flow\/interactions$/.exec(url.pathname);
