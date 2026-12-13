@@ -605,3 +605,57 @@ test("the workspace page offers drafting with comment and ready with ready, each
     await web.close();
   }
 });
+
+// The review page's button names what it sends, so the page cannot be mistaken for the result.
+const reviewPage = async (web, query) => (await fetch(web.origin + "/runs/kid/actions?" + form(query))).text();
+const sent = "Nothing has been sent yet.";
+
+test("the review button of a gate answer names the decision and the gate", { timeout: 30000 }, async () => {
+  // The store only allows names of [a-z0-9._-], so the gate name is plain text already.
+  const web = await start(on, undefined, [gateRow({ name: "release.gate-1" })]);
+  try {
+    for (const decision of ["approve", "reject"]) {
+      const page = await reviewPage(web, { action: "gate.answer", interaction: "int-plan", decision });
+      assert.ok(page.includes('<button type="submit">Send ' + decision + " for gate release.gate-1</button>"), decision);
+      assert.ok(page.includes(sent));
+    }
+  } finally {
+    await web.close();
+  }
+});
+
+test("the review button of a steer names the steering note", { timeout: 30000 }, async () => {
+  const web = await start(on);
+  try {
+    const page = await reviewPage(web, { action: "steer", note: "Stop" });
+    assert.ok(page.includes('<button type="submit">Send the steering note</button>'));
+    assert.ok(page.includes(sent));
+  } finally {
+    await web.close();
+  }
+});
+
+test("the review button of a batch counts its comments", { timeout: 30000 }, async () => {
+  const web = await start(on);
+  try {
+    const many = await reviewPage(web, batchQuery(fourKinds));
+    assert.ok(many.includes('<button type="submit">Send 4 comments</button>'));
+    assert.ok(many.includes(sent));
+    const one = await reviewPage(web, batchQuery([fourKinds[3]]));
+    assert.ok(one.includes('<button type="submit">Send 1 comment</button>'));
+    assert.ok(one.includes(sent));
+  } finally {
+    await web.close();
+  }
+});
+
+test("the review button of ready names the version", { timeout: 30000 }, async () => {
+  const web = await start(on);
+  try {
+    const page = await reviewPage(web, { action: "spec.ready", conductor: "kid", blob: blob2 });
+    assert.ok(page.includes('<button type="submit">Mark version 2 ready</button>'));
+    assert.ok(page.includes(sent));
+  } finally {
+    await web.close();
+  }
+});
