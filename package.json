@@ -1,6 +1,6 @@
 {
   "name": "centurion-explorer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "scripts": {
     "test": "npm run build && node --test test/*.test.mjs",
     "build": "tsc && esbuild src/flow-view.tsx --bundle --minify --format=esm --outfile=dist/flow-ui.js && esbuild src/history.ts --bundle --minify --format=esm --outfile=dist/history-ui.js",
