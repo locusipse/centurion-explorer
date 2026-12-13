@@ -110,3 +110,46 @@ test("an agent call with no recorded input or output takes its vendor from its i
   assert.match(text(activityLogs("run", "", [running])), /Codex usage · gpt-6\.2-astraAgent calls1/);
   assert.match(text(activityLogs("run", "", [metadata])), /Codex usage · unknown modelAgent calls1/);
 });
+
+// A model turn of `centurion.turn@1` over `turn.call` (Centurion ADR-0110, change P-96): its metrics are in
+// `model_calls`, each with `kind: "model"`; Codex reports no cost (`cost_usd` null, `billing` tokens_only).
+function turn(id, vendor, model, usage, cost) {
+  return {
+    id, activity_id: "turn-" + id, attempt_id: "turn-" + id + "-1", position: 0,
+    capability: "turn.call", capability_version: 1, implementation: "turn.call/headless@1",
+    rule: "once", state: "finished", capture: "full", started_at_ms: 1000, finished_at_ms: 2000,
+    input_digest: "2".repeat(64),
+    input: {vendor, model, effort: "low", messages: [], deadline_ms: 60000},
+    output: {
+      outcome: "completed", content: [{type: "text", text: "teal"}], stop_reason: "end_turn", structured: null,
+      model_calls: [{kind: "model", vendor, model, usage, cost_usd: cost,
+        billing: cost === null ? "tokens_only" : "cli_reported", latency_ms: 900, backend_version: "1.0"}],
+      extras: {},
+    },
+  };
+}
+
+test("usage counts model turns apart from agent calls, by vendor and model", () => {
+  const [claude] = calls;
+  const html = activityLogs("run", "", [
+    claude,
+    turn(7, "claude", "sonnet", {input_tokens: 100, output_tokens: 20}, 0.01),
+    turn(8, "claude", "sonnet", {input_tokens: 50, output_tokens: 5}, 0.02),
+    turn(9, "codex", "gpt-6.2-astra", {input_tokens: 300, output_tokens: 40}, null),
+  ]);
+  const page = text(html);
+  assert.match(page, /Claude usage · claude-opus-5-5Agent calls1/);
+  assert.match(page, /Claude usage · sonnetModel calls2Input tokens150Output tokens25/);
+  assert.match(page, /Model calls2[^]*?Cost \(USD\)0\.03/);
+  assert.match(page, /Codex usage · gpt-6\.2-astraModel calls1Input tokens \(includes cache reads\)300/);
+  assert.match(html.match(/<h3>Codex usage[^]*?<\/section>/)[0], /Not reported by Codex/);
+  // The agent call's group comes before the model turns' of the same vendor.
+  assert.ok(page.indexOf("claude-opus-5-5") < page.indexOf("sonnet"));
+});
+
+test("a model turn's call view names its vendor and its kind", () => {
+  const page = text(activityLogs("run", "", [turn(7, "codex", "gpt-6.2-astra", {input_tokens: 1}, null)]));
+  assert.match(page, /VendorCodex/);
+  assert.match(page, /Kindmodel/);
+  assert.match(page, /turn\.call\/headless@1 · version 1/);
+});

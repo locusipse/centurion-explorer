@@ -1,6 +1,6 @@
 import { Code } from "./code.js";
 import { artifacts } from "./artifact.js";
-import { Usage, agentVendor, vendorName } from "./usage.js";
+import { Usage, agentVendor, isModelCall, isVendorCall, vendorName } from "./usage.js";
 import {
   receiptDigest,
   sessionCall,
@@ -127,10 +127,12 @@ function Call({ call }: { call: Effect }) {
         <dd>
           {call.implementation} · version {call.capability_version}
         </dd>
-        {call.capability === "agent.run" && (
+        {isVendorCall(call) && (
           <>
             <dt>Vendor</dt>
             <dd>{vendorName(agentVendor(call))}</dd>
+            <dt>Kind</dt>
+            <dd>{isModelCall(call) ? "model" : "agent"}</dd>
           </>
         )}
         <dt>Rule</dt>

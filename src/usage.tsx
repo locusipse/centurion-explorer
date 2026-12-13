@@ -27,12 +27,39 @@ function counted(value: unknown, key: string) {
   if (key === "cost_usd" || Number.isSafeInteger(value)) return value;
 }
 
+/// True for a model turn of `centurion.turn@1` (Centurion ADR-0110): one turn with no vendor tool,
+/// whose result lists its metrics under `model_calls`, each with `kind: "model"`.
+export function isModelCall(call: Effect) {
+  return call.capability === "turn.call";
+}
+
+/// True for a call the usage view counts by vendor and model: an agent call or a model turn.
+export function isVendorCall(call: Effect) {
+  return call.capability === "agent.run" || isModelCall(call);
+}
+
+// A model turn's measurements: the first entry of `model_calls`, whose kind is `model`.
+function turnMetrics(output: Record<string, unknown>) {
+  const list = output.model_calls;
+  if (!Array.isArray(list)) return;
+  const first = object(list[0]);
+  return first?.kind === "model" ? first : undefined;
+}
+
 // A session receipt keeps every measurement under `model_usage`; an agent result keeps the
-// token counts under `usage` and the cost beside it (ADR-0106 section 3).
+// token counts under `usage` and the cost beside it (ADR-0106 section 3); a model turn keeps
+// both in its `model_calls` entry (ADR-0110).
 function measured(call: Effect, key: string) {
   if (call.capture !== "full" || call.state !== "finished") return;
   const output = object(call.output);
   if (!output) return;
+  if (isModelCall(call)) {
+    const metrics = turnMetrics(output);
+    return counted(
+      key === "cost_usd" ? metrics?.cost_usd : object(metrics?.usage)?.[key],
+      key,
+    );
+  }
   if (call.capability === "agent.run")
     return counted(
       key === "cost_usd" ? output.cost_usd : object(output.usage)?.[key],
@@ -54,12 +81,20 @@ export function agentVendor(call: Effect) {
     call.implementation?.startsWith(prefix),
   );
   if (known) return known[1];
-  const named = object(call.output)?.vendor ?? object(call.input)?.vendor;
+  const output = object(call.output);
+  const named =
+    output?.vendor ??
+    (output && turnMetrics(output)?.vendor) ??
+    object(call.input)?.vendor;
   return typeof named === "string" ? named : "claude";
 }
 
 function agentModel(call: Effect) {
-  const model = object(call.input)?.model ?? object(call.output)?.model;
+  const output = object(call.output);
+  const model =
+    object(call.input)?.model ??
+    output?.model ??
+    (output && turnMetrics(output)?.model);
   return typeof model === "string" && model ? model : "unknown model";
 }
 
@@ -71,6 +106,7 @@ interface Group {
   key: string;
   vendor: string;
   model?: string;
+  kind?: "agent" | "model";
   calls: Effect[];
 }
 
@@ -88,20 +124,30 @@ function groups(calls: Effect[]): Group[] {
   }
   const agents = new Map<string, Group>();
   for (const call of current) {
-    if (call.capability !== "agent.run") continue;
-    const vendor = agentVendor(call),
+    if (!isVendorCall(call)) continue;
+    const kind = isModelCall(call) ? "model" : "agent",
+      vendor = agentVendor(call),
       model = agentModel(call),
-      key = JSON.stringify([vendor, model]);
+      key = JSON.stringify([vendor, model, kind]);
     const group = agents.get(key);
     if (group) group.calls.push(call);
-    else agents.set(key, { key, vendor: vendorName(vendor), model, calls: [call] });
+    else
+      agents.set(key, {
+        key,
+        vendor: vendorName(vendor),
+        model,
+        kind,
+        calls: [call],
+      });
   }
   const order = Array.from(vendors.values());
   const rank = (vendor: string) =>
     order.includes(vendor) ? order.indexOf(vendor) : order.length;
   out.push(
     ...Array.from(agents.values()).sort(
-      (a, b) => rank(a.vendor) - rank(b.vendor),
+      (a, b) =>
+        rank(a.vendor) - rank(b.vendor) ||
+        Number(a.kind === "model") - Number(b.kind === "model"),
     ),
   );
   return out;
@@ -110,7 +156,7 @@ function groups(calls: Effect[]): Group[] {
 export function Usage({ calls }: { calls: Effect[] }) {
   return (
     <>
-      {groups(calls).map(({ key: group, vendor, model, calls: members }) => (
+      {groups(calls).map(({ key: group, vendor, model, kind, calls: members }) => (
         <section key={group}>
           <h3>
             {vendor} usage{model !== undefined && " · " + model}
@@ -118,7 +164,7 @@ export function Usage({ calls }: { calls: Effect[] }) {
           <dl>
             {model !== undefined && (
               <div>
-                <dt>Agent calls</dt>
+                <dt>{kind === "model" ? "Model calls" : "Agent calls"}</dt>
                 <dd>{members.length}</dd>
               </div>
             )}
