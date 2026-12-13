@@ -1,2 +1,13 @@
 node_modules/
 dist/
+
+# Operating system and editor files (git:no-generated-files)
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# TypeScript and JavaScript (typescript:gitignore)
+*.tsbuildinfo
+coverage/
