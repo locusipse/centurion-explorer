@@ -4,6 +4,14 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- With neither `EXPLORER_SOCKET` nor `EXPLORER_HOSTED_CONFIG` set, the
+  service no longer stops with "Set EXPLORER_SOCKET": it finds the database
+  as `centurion` does without a flag and reads `<database>.sock`. The
+  database is `$CENTURION_DATABASE`, else `[daemon] database` from
+  `<home>/config.toml` (relative to the home), else `<home>/data/centurion.db`,
+  with the home from `$CENTURION_HOME`, else `~/.centurion`. A
+  `config.toml` it cannot read stops the service with the file and line
+  (change P-107, Centurion ADR-0114).
 - The usage view counts Centurion's model turns, the `turn.call` calls of
   `centurion.turn@1`, apart from agent calls: grouped by vendor and model
   as "Model calls", read from each result's `model_calls` entry of kind
