@@ -8,13 +8,15 @@ Use Node.js 22.12 or later. To start an engine daemon for a new local database, 
 centurion-workflow --database "$PWD/workflows.db" serve
 ```
 
-Use the absolute database path plus `.sock` in a second terminal. An existing daemon can also supply its socket path. From the Explorer checkout:
+Use the absolute database path plus `.sock` in a second terminal. An existing daemon can also supply its socket path. `EXPLORER_SOCKET` is optional: without it, Explorer reads the socket of the Centurion home's database, `~/.centurion/data/centurion.db.sock` by default (see below). From the Explorer checkout:
 
 ```sh
 npm ci
 npm run build
 EXPLORER_SOCKET=/absolute/path/to/workflows.db.sock npm start
 ```
+
+With neither `EXPLORER_SOCKET` nor `EXPLORER_HOSTED_CONFIG` set, Explorer finds the database as `centurion` does without a flag ([Centurion ADR-0114](https://github.com/locusipse/products/blob/main/centurion/adrs/0114-centurions-home-and-config-toml.md)) and reads `<database>.sock`. The database is `$CENTURION_DATABASE` when it is set and not empty, else `[daemon] database` from `<home>/config.toml` (a relative path is relative to the home), else `<home>/data/centurion.db`. The home is `$CENTURION_HOME` when set and not empty, else `~/.centurion`. A missing `config.toml` is the same as an empty one. Explorer reads only the subset the installer writes: `[table]` headers and `key = value` lines with a string, integer or boolean value, comments and blank lines; any other construct stops Explorer at start with the file and line. Other tables and keys are ignored. Setting `EXPLORER_SOCKET` skips all of this, and so does `EXPLORER_HOSTED_CONFIG`.
 
 To have Explorer start the daemon itself, set `EXPLORER_DAEMON_COMMAND` to the absolute path of `centuriond` and `EXPLORER_CENTURION_DATABASE` to the absolute path of the database ([Explorer ADR 0002](https://github.com/locusipse/products/blob/main/centurion-explorer/adrs/0002-explorer-starts-and-holds-centuriond.md)). `EXPLORER_SOCKET` may then be left out; if set, it must be the database path plus `.sock`. When a request finds no daemon on that socket, Explorer runs `centuriond --database <database> --idle-exit 5m` detached, with its output appended to `<database>.serve.log`, and waits up to 10 seconds for it to answer; past that the page says the daemon did not start and names the log. While a page is loading or holds an event stream open, Explorer holds the daemon with `daemon.hold`, so it does not retire; when the last one closes, Explorer releases the hold and the daemon's cooldown starts. A retiring daemon is waited for and replaced by a new one on the next request. Explorer never takes the daemon lock or touches the socket file, and in hosted mode it never starts or holds a daemon. `EXPLORER_DAEMON_IDLE_EXIT` (default `5m`) and `EXPLORER_DAEMON_WAIT` (default `10s`) change the cooldown and the wait, for tests.
 

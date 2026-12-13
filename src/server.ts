@@ -13,6 +13,7 @@ import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { actionsEnabled, offeredGrants, serveActions, specOffer } from "./actions.js";
 import { DaemonKeeper, DaemonStartError, daemonSettings } from "./daemon.js";
+import { defaultSocket } from "./home.js";
 import { query, EngineError, failedOperation, type Detail, type RunPage } from "./engine.js";
 import { performance } from "node:perf_hooks";
 import { exportSettings, SpanKind, streamOpened, telemetry } from "./telemetry.js";
@@ -88,14 +89,21 @@ const daemon = (() => {
     return undefined;
   }
 })();
+// With no socket named and no hosted policy, Explorer finds the database as `centurion` does without a flag (Centurion ADR-0114):
+// $CENTURION_DATABASE, else config.toml in the home, else <home>/data/centurion.db, and reads <database>.sock. Like the daemon
+// settings, read as the program only, so a test importing the route table never reads the real home.
+const socket = (() => {
+  const named = process.env.EXPLORER_SOCKET || daemon?.settings.socket;
+  if (named || policyPath || !main) return named || "";
+  return defaultSocket(process.env);
+})();
 const local: Source = {
-  socket: process.env.EXPLORER_SOCKET || daemon?.settings.socket || "",
+  socket,
   scope: process.env.EXPLORER_SCOPE ?? "local",
   terminalSocket: process.env.EXPLORER_TERMINAL_SOCKET,
   recordings: process.env.EXPLORER_RECORDINGS_DIR,
   centurion: centurionSettings(process.env.EXPLORER_CENTURION, process.env.EXPLORER_CENTURION_STORE, process.env.EXPLORER_CENTURION_DATABASE),
 };
-if (main && !policyPath && !local.socket) throw Error("Set EXPLORER_SOCKET or EXPLORER_HOSTED_CONFIG");
 const actions = actionsEnabled(process.env);
 /**
  * The grants a gate card offers a form for: none unless the action route is on (local only, never hosted) and a pending gate is
