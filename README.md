@@ -29,7 +29,9 @@ centurion-workflow --database "$PWD/workflows.db" serve
 ```
 
 In a second terminal, from the Explorer checkout, pass the absolute database
-path plus `.sock`:
+path plus `.sock`. `EXPLORER_SOCKET` is optional: without it, Explorer uses the
+socket of the Centurion home's database, `~/.centurion/data/centurion.db.sock`
+by default, so the explicit form is for a database elsewhere:
 
 ```sh
 npm ci

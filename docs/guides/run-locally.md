@@ -8,7 +8,7 @@ Use Node.js 22.12 or later. To start an engine daemon for a new local database, 
 centurion-workflow --database "$PWD/workflows.db" serve
 ```
 
-Use the absolute database path plus `.sock` in a second terminal. An existing daemon can also supply its socket path. From the Explorer checkout:
+Use the absolute database path plus `.sock` in a second terminal. An existing daemon can also supply its socket path. `EXPLORER_SOCKET` is optional: without it, Explorer reads the socket of the Centurion home's database, `~/.centurion/data/centurion.db.sock` by default (see below). From the Explorer checkout:
 
 ```sh
 npm ci
