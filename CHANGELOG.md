@@ -4,6 +4,12 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- The usage view counts Centurion's model turns, the `turn.call` calls of
+  `centurion.turn@1`, apart from agent calls: grouped by vendor and model
+  as "Model calls", read from each result's `model_calls` entry of kind
+  `model`; a Codex turn's cost shows as not reported. A call's log entry
+  names its vendor and its kind, `agent` or `model` (change P-96, Centurion
+  ADR-0110).
 - The usage view (EX10) also counts the agent activity's `agent.run` calls,
   grouped by vendor and model, with the number of calls in each group; a
   Codex call's cost shows as not reported, never as zero. An agent call's
