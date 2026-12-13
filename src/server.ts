@@ -541,12 +541,14 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
     if (streaming) {
       // The run tree's streaming model turns, read through the Centurion program from its store for the root of the run
       // `run.get` returned (Centurion ADR-0116 section 10). The page polls this while the run is not finished.
+      // A finished run is the page's last poll: no program is run, and no turn read up to 2 seconds earlier is shown with it.
       const { run } = await query<Detail>(socket, scope, "run.get", { run_id: decodeURIComponent(streaming[1]) });
-      const read = await readTurns(source.centurion, run.root_run_id);
+      const finished = isFinal(run.status);
+      const read = finished ? undefined : await readTurns(source.centurion, run.root_run_id);
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({
-        finished: isFinal(run.status),
-        state: read.state,
-        turns: read.state === "ok" ? read.value : [],
+        finished,
+        state: read?.state ?? "ok",
+        turns: read?.state === "ok" ? read.value : [],
       }));
       return;
     }

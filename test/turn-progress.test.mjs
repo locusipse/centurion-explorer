@@ -150,8 +150,8 @@ test("the turns route reads the root's rows through the program for a run the da
     assert.equal(body.finished, false);
     assert.equal(body.state, "ok");
     assert.deepEqual(body.turns.map((t) => [t.caller, t.activity, t.outputTokens]), [["kid", "a", 120]]);
-    // A finished run says so, and the poller stops.
-    assert.equal((await (await fetch(web.origin + "/runs/done/turns")).json()).finished, true);
+    // A finished run says so with no turn, and runs no program: the poller stops.
+    assert.deepEqual(await (await fetch(web.origin + "/runs/done/turns")).json(), { finished: true, state: "ok", turns: [] });
     // A run the daemon does not know reaches no program, and a write is refused.
     assert.equal((await fetch(web.origin + "/runs/nope/turns")).status, 404);
     for (const method of ["POST", "DELETE"])
@@ -161,7 +161,7 @@ test("the turns route reads the root's rows through the program for a run the da
     assert.equal(script.status, 200);
     assert.match(script.headers.get("content-type"), /javascript/);
     const calls = await fake.calls();
-    assert.deepEqual([...new Set(calls.map((c) => c.args.join(" ")))].sort(), ["turn progress done --json", "turn progress root --json"]);
+    assert.deepEqual([...new Set(calls.map((c) => c.args.join(" ")))].sort(), ["turn progress root --json"]);
     assert.ok(ops.every((op) => op === "run.get"), JSON.stringify(ops));
   } finally {
     await web.close();
