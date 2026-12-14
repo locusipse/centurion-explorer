@@ -35,6 +35,12 @@ test("a blocked agent call names the tools it was denied", () => {
   assert.match(steps.b.text, /^build agent: claude m, blocked \(denied: Write, Bash\), \$0\.15, /);
 });
 
+test("a refused tool use is named with its target when the result has one", () => {
+  const steps = describe([call(1, "b", "agent.run", { prompt: "[stage:build] x", vendor: "claude", model: "m" },
+    { outcome: "blocked", permission_denials: [{ tool_name: "Write", target: "/tmp/scratch.txt" }, { tool_name: "Grep", target: "TODO in src" }, { tool_name: "Read" }] })]);
+  assert.match(steps.b.text, /^build agent: claude m, blocked \(denied: Write \/tmp\/scratch\.txt, Grep TODO in src, Read\), /);
+});
+
 test("a check is described by its command and exit status, past the git calls around it", () => {
   const steps = describe([
     call(1, "c1", "process.exec", { argv: git("ls-files", "--others") }, { exit_status: 0 }),

@@ -4,6 +4,9 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- A run page's step line names each refused tool use with its target when
+  the agent result has one, such as `blocked (denied: Write /tmp/x)`
+  (change P-125, Centurion ADR-0119).
 - A run page says what ran (change P-123). Each history row of an activity
   carries one line from the run's recorded calls: an agent call's stage,
   vendor, model, effort, outcome and cost; a check's command and exit

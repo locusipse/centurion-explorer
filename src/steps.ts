@@ -52,9 +52,13 @@ function agentLine(call: Effect) {
     text(output.model) ?? text(input.model) ?? "", text(input.effort) ?? ""].filter(Boolean);
   const outcome = text(output.outcome);
   const cost = number(output.cost_usd);
-  // The tools the vendor refused it, which is why a call ends blocked.
+  // The tool uses the vendor refused, which is why a call ends blocked, each with its target when the result names one
+  // (Centurion ADR-0119): "Write /tmp/x".
   const denied = Array.isArray(output.permission_denials)
-    ? [...new Set(output.permission_denials.map((item) => text(record(item).tool_name)).filter(Boolean))] : [];
+    ? [...new Set(output.permission_denials.map((item) => {
+      const tool = text(record(item).tool_name), target = text(record(item).target);
+      return tool && target ? tool + " " + cut(target, maxCommand) : tool;
+    }).filter(Boolean))] : [];
   return parts.join(" ") + (outcome ? ", " + outcome : "") + (denied.length ? " (denied: " + denied.join(", ") + ")" : "") +
     (cost !== undefined ? ", " + usd(cost) : "");
 }
