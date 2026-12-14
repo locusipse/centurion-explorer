@@ -204,6 +204,8 @@ interface Plan {
   args: Record<string, unknown>;
   /** What is confirmed, as label and value: rendered as inert text. */
   facts: [string, string][];
+  /** The review page's button, naming what it sends. */
+  label: string;
   /** A batch's comments, each confirmed in full. */
   comments?: SentComment[];
   /** The spec version a batch was sent on, so the page that shows it sent can clear its drafts from the tab. */
@@ -278,6 +280,7 @@ async function plan(source: Source, runParam: string, input: URLSearchParams, ex
       grant: gateGrant(gate),
       fields: [["interaction", interaction], ["gate", gate.key], ["decision", decision], ...(reason ? [["reason", reason] as [string, string]] : [])],
       args: { target: interaction, decision, ...(reason ? { reason } : {}) },
+      label: "Send " + decision + " for gate " + gate.name,
       facts: [["Gate", gate.name], ["Interaction", interaction], ["Run", run.id], ["Decision", decision],
         ...(reason ? [["Reason", reason] as [string, string]] : [])],
     };
@@ -296,6 +299,7 @@ async function plan(source: Source, runParam: string, input: URLSearchParams, ex
       grant: "comment",
       fields: [["conductor", conductor], ["blob", version.blob], ["comments", JSON.stringify(drafts)]],
       args: { run_id: run.id, conductor_run_id: conductor, blob: version.blob, comments },
+      label: "Send " + comments.length + " comment" + (comments.length === 1 ? "" : "s"),
       facts: [["Run", run.id], ["Conductor run", conductor], ["Version", "revision " + version.revision + " (" + version.path + ")"],
         ["Blob", version.blob], ["Comments", String(comments.length)]],
       comments,
@@ -309,6 +313,7 @@ async function plan(source: Source, runParam: string, input: URLSearchParams, ex
       grant: "ready",
       fields: [["conductor", conductor], ["blob", version.blob]],
       args: { run_id: run.id, conductor_run_id: conductor, blob: version.blob },
+      label: "Mark version " + version.revision + " ready",
       facts: [["Run", run.id], ["Conductor run", conductor],
         ["Version", "revision " + version.revision + " (" + version.path + ")" + (current ? "" : ", not the latest: the verdict is recorded and reaches no run")],
         ["Blob", version.blob]],
@@ -323,6 +328,7 @@ async function plan(source: Source, runParam: string, input: URLSearchParams, ex
       grant: "steer",
       fields: [["note", note]],
       args: { run_id: root, note },
+      label: "Send the steering note",
       facts: [["Root run", root], ["Note", note]],
     };
   }
@@ -371,7 +377,7 @@ function review(step: Plan) {
       <input type="hidden" name="action" value={step.action} />
       {step.fields.map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
       <input type="hidden" name="nonce" value={randomBytes(16).toString("hex")} />
-      <button type="submit">Confirm</button>
+      <button type="submit">{step.label}</button>
     </form>
     <a href={runUrl(step.run)}>Back to the run</a>
   </>);

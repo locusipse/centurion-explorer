@@ -4,6 +4,10 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- The review page's submit button names what it sends instead of reading
+  "Confirm": `Send approve for gate <name>`, `Send reject for gate <name>`,
+  `Send the steering note`, `Send N comments` (`Send 1 comment`), or `Mark
+  version <revision> ready` (change P-121).
 - The usage view names Centurion's `anthropic` vendor (the Messages API
   itself) "Anthropic API". Its turns' cache read and cache write tokens are
   counted, and their cost shows as "Cost (USD, list price)". A turn on a
