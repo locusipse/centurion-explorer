@@ -52,7 +52,11 @@ function agentLine(call: Effect) {
     text(output.model) ?? text(input.model) ?? "", text(input.effort) ?? ""].filter(Boolean);
   const outcome = text(output.outcome);
   const cost = number(output.cost_usd);
-  return parts.join(" ") + (outcome ? ", " + outcome : "") + (cost !== undefined ? ", " + usd(cost) : "");
+  // The tools the vendor refused it, which is why a call ends blocked.
+  const denied = Array.isArray(output.permission_denials)
+    ? [...new Set(output.permission_denials.map((item) => text(record(item).tool_name)).filter(Boolean))] : [];
+  return parts.join(" ") + (outcome ? ", " + outcome : "") + (denied.length ? " (denied: " + denied.join(", ") + ")" : "") +
+    (cost !== undefined ? ", " + usd(cost) : "");
 }
 
 function turnLine(call: Effect) {
