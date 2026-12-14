@@ -659,3 +659,26 @@ test("the review button of ready names the version", { timeout: 30000 }, async (
     await web.close();
   }
 });
+
+test("the review button of ready on an earlier version records it, since the verdict reaches no run", { timeout: 30000 }, async () => {
+  const web = await start(on);
+  try {
+    const page = await reviewPage(web, { action: "spec.ready", conductor: "kid", blob: blob1 });
+    assert.ok(page.includes('<button type="submit">Record version 1 ready</button>'));
+    assert.ok(page.includes("not the latest: the verdict is recorded and reaches no run"));
+    assert.ok(page.includes(sent));
+  } finally {
+    await web.close();
+  }
+});
+
+test("the review page names its button instead of asking to confirm", { timeout: 30000 }, async () => {
+  const web = await start(on);
+  try {
+    const page = await reviewPage(web, { action: "steer", note: "Stop" });
+    assert.ok(page.includes("<p>Check what Explorer will send to Centurion. Nothing has been sent yet.</p>"));
+    assert.doesNotMatch(page, /confirm/i);
+  } finally {
+    await web.close();
+  }
+});
