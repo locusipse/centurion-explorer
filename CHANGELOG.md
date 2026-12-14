@@ -4,6 +4,10 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- The activity logs page lists an agent call's tool uses: tool, target and
+  `ran`, `failed` or `denied` (Centurion ADR-0120's `tools`). With
+  `EXPLORER_TRACE_URL` set (local only), each step line and each call links
+  to its span, the ids computed as Centurion computes them (change P-126).
 - A run page's step line names each refused tool use with its target when
   the agent result has one, such as `blocked (denied: Write /tmp/x)`
   (change P-125, Centurion ADR-0119).

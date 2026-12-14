@@ -134,11 +134,11 @@ async function peer(path, runs, effects, { effectsOp = true } = {}) {
   return server;
 }
 
-async function serve(daemonSocket) {
+async function serve(daemonSocket, extra = {}) {
   const port = 20000 + Math.floor(Math.random() * 20000);
   const origin = "http://127.0.0.1:" + port;
   const web = spawn(process.execPath, ["dist/server.js"], {
-    env: { ...process.env, PORT: String(port), EXPLORER_SOCKET: daemonSocket, EXPLORER_SCOPE: "local" },
+    env: { ...process.env, PORT: String(port), EXPLORER_SOCKET: daemonSocket, EXPLORER_SCOPE: "local", ...extra },
     stdio: ["ignore", "ignore", "inherit"],
   });
   for (let i = 0; i < 100; i++) {
@@ -171,6 +171,14 @@ test("the steps route answers one line per activity, and a daemon without run.ef
     assert.deepEqual(await answer.json(), { state: "ok", steps: { c1: { text: "command: make test, exit 0, 500 ms", state: "finished", started_at_ms: 1_000, finished_at_ms: 1_500 } } });
     assert.deepEqual(await (await fetch(two.origin + "/runs/r/steps")).json(), { state: "unavailable", steps: {} });
     assert.equal((await fetch(one.origin + "/runs/r/steps", { method: "POST" })).status, 405);
+    // With a trace URL, each step links to its span: the root's trace, the call's attempt and position (change P-126).
+    const traced = await serve(with_, { EXPLORER_TRACE_URL: "http://127.0.0.1:3000/t/{trace_id}/{span_id}" });
+    try {
+      const { steps } = await (await fetch(traced.origin + "/runs/r/steps")).json();
+      assert.match(steps.c1.trace_url, /^http:\/\/127\.0\.0\.1:3000\/t\/[0-9a-f]{32}\/[0-9a-f]{16}$/);
+    } finally {
+      await traced.close();
+    }
   } finally {
     await one.close();
     await two.close();

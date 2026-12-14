@@ -26,6 +26,7 @@ import { comparison } from "./compare.js";
 import { collect } from "./workspace-data.js";
 import { readTurns } from "./turn-progress-data.js";
 import { describe, type Step } from "./steps.js";
+import { traceTemplate, traceUrl } from "./trace.js";
 import { runGates, treeGates } from "./gates-data.js";
 import type { GatesView } from "./gates.js";
 import { select, workspaceFilePage, workspacePage, type LivePart } from "./workspace.js";
@@ -484,8 +485,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
         const active = terminalSocket && terminalId(runId)
           ? await listTerminals(terminalSocket, runId).catch(() => [])
           : [];
+        // Each call links to its span when a trace URL is configured (local mode, change P-126); the root comes from run.get.
+        const template = traceTemplate();
+        const root = template ? (await query<Detail>(socket, scope, "run.get", { run_id: runId })).run.root_run_id : "";
         res.end(activityLogs(runId, activity, result.calls, event,
-          active.filter((terminal) => !activity || terminal.activity_id === activity), await availableOutputs(source.recordings,runId,result.calls)));
+          active.filter((terminal) => !activity || terminal.activity_id === activity), await availableOutputs(source.recordings,runId,result.calls),
+          template ? (call) => traceUrl(template, root, runId, call) : undefined));
       } catch (error) {
         if (!(error instanceof EngineError && error.code === "unsupported"))
           throw error;
@@ -570,7 +575,10 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
     const readSteps = async (run: string): Promise<Record<string, Step> | undefined> => {
       try {
         const { calls } = await query<{ calls: Effect[] }>(socket, scope, "run.effects", { run_id: run });
-        return describe(calls);
+        // A trace link needs the run's root, read only when a trace URL is configured (local mode, change P-126).
+        const template = traceTemplate();
+        const root = template ? (await query<Detail>(socket, scope, "run.get", { run_id: run })).run.root_run_id : "";
+        return describe(calls, template ? (call) => traceUrl(template, root, run, call) : undefined);
       } catch (error) {
         if (error instanceof EngineError && (error.code === "unsupported" || error.code === "not_found")) return undefined;
         throw error;
