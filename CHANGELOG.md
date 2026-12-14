@@ -4,6 +4,14 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- A run page says what ran (change P-123). Each history row of an activity
+  carries one line from the run's recorded calls: an agent call's stage,
+  vendor, model, effort, outcome and cost; a check's command and exit
+  status; a commit's subject; and how long it took. While the run is not
+  finished, a "Running now" section lists the activities with a call started
+  and not finished. The collapsed input names its keys and size. The lines
+  come from `GET /runs/:id/steps`, which reads `run.effects`; a daemon
+  without it gives none, and the page stays as it was.
 - Ready on a version that is not the latest reads `Record version <revision>
   ready`, since its verdict reaches no run. The review page and the gate card
   no longer ask you to confirm; they name the button that sends (change P-141).

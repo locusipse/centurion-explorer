@@ -25,6 +25,7 @@ import { endedTerminalPage, terminalList, terminalPage } from "./terminal-view.j
 import { comparison } from "./compare.js";
 import { collect } from "./workspace-data.js";
 import { readTurns } from "./turn-progress-data.js";
+import { describe, type Step } from "./steps.js";
 import { runGates, treeGates } from "./gates-data.js";
 import type { GatesView } from "./gates.js";
 import { select, workspaceFilePage, workspacePage, type LivePart } from "./workspace.js";
@@ -188,6 +189,7 @@ export const routes: readonly { name: string; template: string; pattern: RegExp;
   { name: "recording", template: "/runs/:id/logs/recordings/:call", pattern: /^\/runs\/[^/]+\/logs\/recordings\/[1-9]\d*$/, example: "/runs/r1/logs/recordings/1" },
   { name: "logs", template: "/runs/:id/logs", pattern: /^\/runs\/[^/]+\/logs$/, example: "/runs/r1/logs" },
   { name: "streaming turns", template: "/runs/:id/turns", pattern: /^\/runs\/[^/]+\/turns$/, example: "/runs/r1/turns" },
+  { name: "steps", template: "/runs/:id/steps", pattern: /^\/runs\/[^/]+\/steps$/, example: "/runs/r1/steps" },
   { name: "workspace", template: "/runs/:id/workspace", pattern: /^\/runs\/[^/]+\/workspace$/, example: "/runs/r1/workspace" },
   { name: "workspace file", template: "/runs/:id/workspace/file", pattern: /^\/runs\/[^/]+\/workspace\/file$/, example: "/runs/r1/workspace/file" },
   { name: "workspace events", template: "/runs/:id/workspace/events", pattern: /^\/runs\/[^/]+\/workspace\/events$/, example: "/runs/r1/workspace/events" },
@@ -562,6 +564,25 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(interactions.map(item => ({
         ...item, gate: gates.get(item.id), ...(gates.has(item.id) && offers.size ? { offers: [...offers] } : {}),
       }))));
+      return;
+    }
+    // The steps of @p run from `run.effects`, or undefined when the daemon cannot give them.
+    const readSteps = async (run: string): Promise<Record<string, Step> | undefined> => {
+      try {
+        const { calls } = await query<{ calls: Effect[] }>(socket, scope, "run.effects", { run_id: run });
+        return describe(calls);
+      } catch (error) {
+        if (error instanceof EngineError && (error.code === "unsupported" || error.code === "not_found")) return undefined;
+        throw error;
+      }
+    };
+    const stepsRoute = /^\/runs\/([^/]+)\/steps$/.exec(url.pathname);
+    if (stepsRoute) {
+      // One line per activity, from the run's recorded calls (change P-123); the history shows it beside each activity's events.
+      // A daemon without run.effects gives no lines, and the history stays as it is.
+      const read = await readSteps(decodeURIComponent(stepsRoute[1]));
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(
+        read === undefined ? { state: "unavailable", steps: {} } : { state: "ok", steps: read }));
       return;
     }
     const stageCalls = /^\/runs\/([^/]+)\/flow\/calls$/.exec(url.pathname);

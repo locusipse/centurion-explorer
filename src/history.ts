@@ -26,6 +26,47 @@ let start = 0,
   source: EventSource;
 let entries: Entry[] = [];
 let refreshTimer: number | undefined;
+// One line per activity, from the run's recorded calls (change P-123), read again while the run moves.
+let steps: Record<string, { text: string; state: string; started_at_ms: number }> = {};
+let stepsTimer: number | undefined;
+// The activities with a call started and not finished, and since when; the section is on the page only while the run is not.
+function showRunning() {
+  const section = document.getElementById("running-now");
+  const list = document.getElementById("running-now-rows");
+  if (!section || !list) return;
+  const running = Object.entries(steps).filter(([, step]) => step.state === "running");
+  list.replaceChildren(...running.map(([activity, step]) => {
+    const item = document.createElement("li");
+    item.dataset.activity = activity;
+    item.textContent = step.text + " · started " + new Date(step.started_at_ms).toLocaleTimeString();
+    return item;
+  }));
+  section.hidden = running.length === 0;
+}
+function describeRows() {
+  showRunning();
+  rows.querySelectorAll<HTMLElement>("[data-activity]").forEach((row) => {
+    const line = row.querySelector<HTMLElement>(".step-line");
+    const text = steps[row.dataset.activity ?? ""]?.text;
+    if (line && text) line.textContent = "  " + text;
+  });
+}
+function refreshSteps() {
+  if (stepsTimer !== undefined) return;
+  stepsTimer = window.setTimeout(async () => {
+    try {
+      const response = await fetch(location.pathname + "/steps");
+      if (response.ok) {
+        steps = (await response.json()).steps ?? {};
+        describeRows();
+      }
+    } catch {
+      /* The history stays without the lines. */
+    } finally {
+      stepsTimer = undefined;
+    }
+  }, 500);
+}
 let revision = 0;
 function refreshOverview() {
   revision++;
@@ -54,7 +95,7 @@ function refreshOverview() {
   }, 350);
 }
 function matches(e: Entry) {
-  return [e.type, e.activity_id, e.command_key].some((v) =>
+  return [e.type, e.activity_id, e.command_key, e.activity_id ? steps[e.activity_id]?.text : undefined].some((v) =>
     v?.toLowerCase().includes(filter.value.toLowerCase()),
   );
 }
@@ -75,6 +116,13 @@ function add(e: Entry) {
       "  " +
       (e.activity_id || e.command_key || ""),
   );
+  if (e.activity_id) {
+    row.dataset.activity = e.activity_id;
+    const line = document.createElement("span");
+    line.className = "step-line";
+    line.textContent = steps[e.activity_id] ? "  " + steps[e.activity_id].text : "";
+    summary.append(line);
+  }
   payload.textContent = JSON.stringify(
     { causation_event_id: e.causation_event_id, payload: e.payload },
     null,
@@ -138,6 +186,7 @@ function openPage(after: number, tail: boolean) {
     if (e.sequence <= last) return;
     newest = Math.max(newest, e.sequence);
     refreshOverview();
+    refreshSteps();
     const reading =
       !!rows.querySelector("details[open]") ||
       rows.contains(document.activeElement) ||
@@ -162,6 +211,7 @@ function openPage(after: number, tail: boolean) {
   };
   source.addEventListener("complete", () => {
     source.close();
+    refreshSteps();
     state.textContent =
       location.hash.startsWith("#event-") &&
       !document.getElementById(location.hash.slice(1))
@@ -199,6 +249,9 @@ function navigate() {
   );
 }
 window.addEventListener("hashchange", navigate);
+refreshSteps();
+// A long call adds no event for minutes: while the run is not finished (the page has the section), read the lines every 5 s.
+if (document.getElementById("running-now")) window.setInterval(refreshSteps, 5000);
 window.addEventListener("pagehide", () => source.close());
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) navigate();
