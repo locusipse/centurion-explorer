@@ -313,7 +313,7 @@ async function plan(source: Source, runParam: string, input: URLSearchParams, ex
       grant: "ready",
       fields: [["conductor", conductor], ["blob", version.blob]],
       args: { run_id: run.id, conductor_run_id: conductor, blob: version.blob },
-      label: "Mark version " + version.revision + " ready",
+      label: (current ? "Mark" : "Record") + " version " + version.revision + " ready",
       facts: [["Run", run.id], ["Conductor run", conductor],
         ["Version", "revision " + version.revision + " (" + version.path + ")" + (current ? "" : ", not the latest: the verdict is recorded and reaches no run")],
         ["Blob", version.blob]],
@@ -370,7 +370,7 @@ function Comments({ comments }: { comments?: SentComment[] }) {
 function review(step: Plan) {
   return layout(titles[step.action], <>
     <h1>{titles[step.action]}</h1>
-    <p>Confirm what Explorer will send to Centurion. Nothing has been sent yet.</p>
+    <p>Check what Explorer will send to Centurion. Nothing has been sent yet.</p>
     <Facts facts={step.facts} />
     <Comments comments={step.comments} />
     <form method="post" action={runUrl(step.run) + "/actions"}>
@@ -434,7 +434,7 @@ export async function serveActions(req: IncomingMessage, res: ServerResponse, ur
     if (input.get("action") !== "spec.send" && size(input.toString()) > formLimit)
       throw new FormRefused(413, "The action's fields exceed the form limit.");
     const once = input.get("nonce") ?? "";
-    if (!nonce.test(once)) throw new Refusal(400, "Open the review page and confirm from there.");
+    if (!nonce.test(once)) throw new Refusal(400, "Open the review page and send from its button.");
     const step = await plan(source, run, input, ["action", "nonce"], true);
     const key = requestKey(step.run, step.target, step.action, source.scope, once);
     const result = await mutate<unknown>(source.socket, source.scope, operationOf[step.action], { ...step.args, request_key: key });
