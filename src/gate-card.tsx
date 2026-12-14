@@ -65,7 +65,7 @@ export function GateCard({ gate, interaction, root, offers }: {
       {interaction && <>
       <p>
         {decisions.length > 0 || steer
-          ? "Each form shows what Explorer will send and asks you to confirm. Or run one of these where Centurion runs:"
+          ? "Each form shows what Explorer will send, and sends it only from the button that names it. Or run one of these where Centurion runs:"
           : "Explorer cannot answer a gate. Run one of these where Centurion runs:"}
       </p>
       <ul className="gate-commands">

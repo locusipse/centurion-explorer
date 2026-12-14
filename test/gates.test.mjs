@@ -145,6 +145,8 @@ test("with the action route on, a gate card offers a form only for each grant Ex
   assert.match(all, /Steering note to the root run <code>root<\/code><textarea name="note" required=""/);
   assert.doesNotMatch(all, /method="post"|name="nonce"/);
   assert.doesNotMatch(all, /Explorer cannot answer a gate/);
+  assert.match(all, /Each form shows what Explorer will send, and sends it only from the button that names it\. Or run one of these where Centurion runs:/);
+  assert.doesNotMatch(all, /confirm/i);
   // The copyable commands stay.
   assert.match(all, /centurion gate approve int-plan/);
   assert.deepEqual(forms(all), ["gate-answer", "gate-steer"]);

@@ -16,7 +16,7 @@ It is available in local Explorer with the explicit configuration above.
 
 When Workbench has a prepared live submission registered, choose it under
 **Live evals**. Review the execution profile, both submission digests, the
-estimate, and the budget, then confirm the launch. Workbench runs the eval
+estimate, and the budget, then press **Launch live eval**. Workbench runs the eval
 in the background. Reopen the job from **Live job history** to inspect its
 state, recorded run IDs, and final checks. Finished jobs appear in run
 comparisons. A walkthrough verified in the eval is available for download.

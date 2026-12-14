@@ -4,6 +4,9 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- Ready on a version that is not the latest reads `Record version <revision>
+  ready`, since its verdict reaches no run. The review page and the gate card
+  no longer ask you to confirm; they name the button that sends (change P-141).
 - The review page's submit button names what it sends instead of reading
   "Confirm": `Send approve for gate <name>`, `Send reject for gate <name>`,
   `Send the steering note`, `Send N comments` (`Send 1 comment`), or `Mark
