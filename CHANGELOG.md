@@ -4,6 +4,13 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- A running model turn is shown under its call (change P-146, Centurion
+  ADR-0123). The activity logs page opens a running `turn.call` and shows its text so
+  far, its tool uses with their targets and status, and its usage, polled
+  once a second. When the turn ends, the page says to refresh for the
+  finished call. Explorer reads `centurion.turn_progress.v2`, and still
+  reads v1. The run page's turn table names each turn's vendor and links to
+  its call.
 - The activity logs page lists an agent call's tool uses: tool, target and
   `ran`, `failed` or `denied` (Centurion ADR-0120's `tools`). With
   `EXPLORER_TRACE_URL` set (local only), each step line and each call links

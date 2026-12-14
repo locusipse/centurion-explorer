@@ -130,11 +130,30 @@ function Tools({ call }: { call: Effect }) {
     </section>
   );
 }
-function Call({ call, trace }: { call: Effect; trace?: (call: Effect) => string | undefined }) {
+/** True for a model turn whose call has not ended: its progress is shown under it while it runs (Centurion ADR-0123). */
+export function isRunningTurn(call: Effect) {
+  return isModelCall(call) && call.finished_at_ms === undefined;
+}
+// A running turn's text, tool uses and usage, which /turn-live.js fills from `<run>/turns` once a second (change P-146).
+function LiveTurn({ run, call }: { run: string; call: Effect }) {
+  if (!isRunningTurn(call)) return null;
+  return (
+    <section className="live-turn" data-run={run} data-activity={call.activity_id} data-attempt={call.attempt_id}>
+      <h4>While it runs</h4>
+      <p className="live-turn-state" role="status">
+        Reading…
+      </p>
+      <pre className="live-turn-text" hidden />
+      <ul className="live-turn-tools" hidden />
+      <p className="live-turn-usage" hidden />
+    </section>
+  );
+}
+function Call({ run, call, trace }: { run: string; call: Effect; trace?: (call: Effect) => string | undefined }) {
   const start = new Date(call.started_at_ms).toISOString();
   const traceHref = trace?.(call);
   return (
-    <details className="effect" id={"call-" + call.id}>
+    <details className="effect" id={"call-" + call.id} open={isRunningTurn(call)}>
       <summary>
         <span className="mono">#{call.position}</span>{" "}
         <strong>{call.capability}</strong>{" "}
@@ -184,6 +203,7 @@ function Call({ call, trace }: { call: Effect; trace?: (call: Effect) => string 
           </>
         )}
       </dl>
+      <LiveTurn run={run} call={call} />
       <Usage calls={[call]} />
       <Commands call={call} />
       <Tools call={call} />
@@ -303,6 +323,7 @@ export function activityLogs(
                 : "No recorded calls for this run."}
             </p>
           )}
+          {calls.some(isRunningTurn) && <script type="module" src="/turn-live.js" />}
           {Array.from(grouped(calls, "activity_id"), ([id, items]) => (
             <section key={id}>
               <h2>
@@ -336,7 +357,7 @@ export function activityLogs(
                           <a href={logs + "/artifacts/" + call.id + "/" + file.sha256 + "/" + file.name}>
                             Download {file.name}</a> · {file.size_bytes} bytes
                         </p>)}
-                        <Call call={call} trace={trace} />
+                        <Call run={runId} call={call} trace={trace} />
                       </div>
                     ))}
                   </section>
