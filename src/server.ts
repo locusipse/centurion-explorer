@@ -126,6 +126,9 @@ const playerAssets = new Map([
   ["/process-output.js", {type:"text/javascript", bytes:readFileSync(new URL("./process-output.js",import.meta.url))}],
   // The run page's streaming model turns (Centurion ADR-0116 section 10). Served always; it acts only on a page with the section.
   ["/turn-progress.js", {type:"text/javascript", bytes:readFileSync(new URL("./turn-progress.js",import.meta.url))}],
+  // A running turn's progress under its call on the activity logs page (Centurion ADR-0123). Served always; it acts only on a
+  // page with a running turn.
+  ["/turn-live.js", {type:"text/javascript", bytes:readFileSync(new URL("./turn-live.js",import.meta.url))}],
   // Comment drafts in the tab's sessionStorage (Explorer ADR 0001 section 7). Served always; it acts only on a page with drafts.
   ["/spec-drafts.js", {type:"text/javascript", bytes:readFileSync(new URL("./spec-drafts.js",import.meta.url))}],
   // The live file tree's updates from the watch (Explorer ADR 0003). Served always; it acts only on a page with a live tree.

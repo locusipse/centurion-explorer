@@ -570,3 +570,16 @@ main {
 .commands code {
   margin-right: 0.5rem;
 }
+.live-turn pre {
+  max-height: 20rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.live-turn ul {
+  list-style: none;
+  padding: 0;
+}
+.live-turn code {
+  margin-right: 0.5rem;
+}

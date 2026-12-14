@@ -1,5 +1,6 @@
-// The run page's streaming model turns (Centurion ADR-0116 section 10): polls `<run>/turns` once a second while the run is
-// not finished and shows each streaming turn of the run's tree. A row is ids, the model, a count and times: no content.
+// The run page's running model turns (Centurion ADR-0116 section 10, ADR-0123): polls `<run>/turns` once a second while the
+// run is not finished and shows each running turn of the run's tree: its vendor and model, counts and times. Its text and
+// tool uses are shown under its call on the activity logs page (/turn-live.js).
 const section = document.querySelector<HTMLElement>("#turns");
 const state = document.querySelector<HTMLElement>("#turns-state");
 const body = document.querySelector<HTMLElement>("#turns-rows");
@@ -8,6 +9,7 @@ interface Turn {
   caller: string;
   activity: string;
   attempt: string;
+  vendor: string;
   model: string;
   outputTokens: number;
   block: string;
@@ -36,7 +38,7 @@ function show(turns: Turn[]) {
       tr.append(
         cell(turn.caller, "/runs/" + encodeURIComponent(turn.caller)),
         cell(turn.activity + " · attempt " + turn.attempt),
-        cell(turn.model),
+        cell(turn.vendor + " · " + turn.model, "/runs/" + encodeURIComponent(turn.caller) + "/logs?activity=" + encodeURIComponent(turn.activity)),
         cell(turn.outputTokens.toLocaleString("en-US")),
         cell(turn.block || "between blocks"),
         cell(seconds(now - turn.startedAt)),
