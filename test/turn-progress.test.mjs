@@ -73,6 +73,7 @@ test("a running turn's call on the activity logs page has the live section and i
   const running = activityLogs("kid", "", [call()]);
   assert.match(running, /<section class="live-turn" data-run="kid" data-activity="phase-0.turn-1" data-attempt="att-1">/);
   assert.match(running, /src="\/turn-live.js"/);
+  assert.match(running, /<details class="effect" id="call-1" open="">/);
   const done = activityLogs("kid", "", [call({ state: "completed", finished_at_ms: 2_000 })]);
   assert.doesNotMatch(done, /live-turn|turn-live.js/);
   const agent = activityLogs("kid", "", [call({ capability: "agent.run" })]);

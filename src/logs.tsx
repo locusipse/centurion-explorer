@@ -153,7 +153,7 @@ function Call({ run, call, trace }: { run: string; call: Effect; trace?: (call: 
   const start = new Date(call.started_at_ms).toISOString();
   const traceHref = trace?.(call);
   return (
-    <details className="effect" id={"call-" + call.id}>
+    <details className="effect" id={"call-" + call.id} open={isRunningTurn(call)}>
       <summary>
         <span className="mono">#{call.position}</span>{" "}
         <strong>{call.capability}</strong>{" "}

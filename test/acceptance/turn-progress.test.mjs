@@ -6,17 +6,18 @@ import { join } from "node:path";
 import test from "node:test";
 import { withExplorer } from "./explorer.mjs";
 
-// Streaming model turns against a real Centurion (Centurion ADR-0116 section 10, change P-110). The daemon runs a one-turn
-// bundle on the vendor `anthropic` against a fake Messages API on 127.0.0.1, named by `[anthropic] base_url` in a scratch
-// Centurion home, with a key that is not a real one. The fake streams a thinking block and then holds the reply; while it
-// holds, the capability writes the turn's progress row to Centurion's store, `centurion turn progress` lists it, and the run
-// page shows it. When the reply ends, the row is gone and the page says the run has finished. Set CENTURION_BIN to a Centurion
-// build that has `turn progress`. No model is called.
+// Running model turns against a real Centurion (Centurion ADR-0116 section 10, change P-110; ADR-0123, change P-146). The
+// daemon runs a one-turn bundle on the vendor `anthropic` against a fake Messages API on 127.0.0.1, named by `[anthropic]
+// base_url` in a scratch Centurion home, with a key that is not a real one. The fake streams a thinking block, then text,
+// and holds the reply; while it holds, the capability writes the turn's progress row to Centurion's store, `centurion turn
+// progress` lists it (centurion.turn_progress.v2), the run page shows it, and the activity logs page shows the turn's text
+// under its call, never its thinking. When the reply ends, the row is gone and the page says the run has finished. Set
+// CENTURION_BIN to a Centurion build that has `turn progress` v2. No model is called.
 const host = process.env.CENTURION_BIN;
 
 const event = (data) => "event: " + data.type + "\ndata: " + JSON.stringify(data) + "\n\n";
 
-/** A fake Messages API: one reply, held after its thinking block until `release` is called. */
+/** A fake Messages API: one reply, held while it writes text after its thinking block until `release` is called. */
 async function fakeApi() {
   let release;
   const released = new Promise((resolve) => (release = resolve));
@@ -30,15 +31,17 @@ async function fakeApi() {
       model: "claude-opus-5-5", content: [], usage: { input_tokens: 40, cache_creation_input_tokens: 0,
         cache_read_input_tokens: 0, output_tokens: 1 } } }));
     res.write(event({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } }));
-    // Deltas once a second until released, so the progress row is written and kept fresh.
-    const ticking = setInterval(() => res.write(event({ type: "content_block_delta", index: 0,
-      delta: { type: "thinking_delta", thinking: "considering " } })), 1000);
-    await released;
-    clearInterval(ticking);
+    res.write(event({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "PRIVATE-THINKING " } }));
     res.write(event({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "c2ln" } }));
     res.write(event({ type: "content_block_stop", index: 0 }));
     res.write(event({ type: "content_block_start", index: 1, content_block: { type: "text", text: "" } }));
-    res.write(event({ type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "teal" } }));
+    res.write(event({ type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Looking at the colour." } }));
+    // Deltas once a second until released, so the progress row is written and kept fresh.
+    const ticking = setInterval(() => res.write(event({ type: "content_block_delta", index: 1,
+      delta: { type: "text_delta", text: " Still looking." } })), 1000);
+    await released;
+    clearInterval(ticking);
+    res.write(event({ type: "content_block_delta", index: 1, delta: { type: "text_delta", text: " Teal." } }));
     res.write(event({ type: "content_block_stop", index: 1 }));
     res.write(event({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 30 } }));
     res.end(event({ type: "message_stop" }));
@@ -48,7 +51,7 @@ async function fakeApi() {
   return { url: "http://127.0.0.1:" + server.address().port, release, bodies, close: () => server.close() };
 }
 
-test("a streaming anthropic turn shows on its run page while it streams, and is gone when it ends", { timeout: 180000 }, async () => {
+test("a streaming anthropic turn shows on its run page and its text under its call while it streams, and is gone when it ends", { timeout: 180000 }, async () => {
   assert.ok(host, "Set CENTURION_BIN to a Centurion build that has turn progress");
   process.env.CENTURION_WORKFLOW = host;
   const api = await fakeApi();
@@ -67,14 +70,17 @@ test("a streaming anthropic turn shows on its run page while it streams, and is 
         const row = await page.$eval("#turns-rows tr", (el) => [...el.cells].map((cell) => cell.textContent));
         assert.equal(row[0], started.id);
         assert.match(row[1], / · attempt /);
-        assert.equal(row[2], "claude-opus-5-5");
+        assert.equal(row[2], "anthropic · claude-opus-5-5");
         assert.match(row[3], /^\d[\d,]*$/);
-        assert.equal(row[4], "thinking");
+        assert.equal(row[4], "text");
         assert.match(await page.$eval("#turns-state", (el) => el.textContent), /^1 turn streaming$/);
         // The command the page reads lists the same row, and the key went to the API, never to the page.
         const listed = await cli("turn", "progress", started.id);
-        assert.equal(listed.format, "centurion.turn_progress.v1");
+        assert.equal(listed.format, "centurion.turn_progress.v2");
         assert.equal(listed.turns.length, 1);
+        assert.equal(listed.turns[0].vendor, "anthropic");
+        assert.match(listed.turns[0].text, /^Looking at the colour\./);
+        assert.doesNotMatch(JSON.stringify(listed), /PRIVATE-THINKING/);
         assert.equal(api.bodies[0].headers["x-api-key"], "sk-ant-test-not-a-key");
         assert.doesNotMatch(await page.content(), /sk-ant-test/);
         // The row is live: the output token estimate grows as thinking streams, without a reload.
@@ -86,10 +92,30 @@ test("a streaming anthropic turn shows on its run page while it streams, and is 
           await page.screenshot({ path: join(process.env.EXPLORER_SCREENSHOT_DIR, "streaming-turns.png"), fullPage: true });
         }
 
+        // Under its call on the activity logs page: the text so far, growing without a reload, and the usage; never the
+        // thinking.
+        await page.goto(origin + "/runs/" + started.id + "/logs");
+        await page.waitForFunction(() => document.querySelector(".live-turn-text")?.textContent.startsWith("Looking at the colour."),
+          { timeout: 30000 });
+        // A running turn's call is open, so its progress is in view without a click.
+        assert.equal(await page.$eval(".live-turn-text", (el) => el.checkVisibility()), true);
+        const before = await page.$eval(".live-turn-text", (el) => el.textContent.length);
+        await page.waitForFunction((seen) => document.querySelector(".live-turn-text").textContent.length > seen, { timeout: 30000 }, before);
+        assert.match(await page.$eval(".live-turn-state", (el) => el.textContent), /^anthropic · claude-opus-5-5 · running$/);
+        assert.match(await page.$eval(".live-turn-usage", (el) => el.textContent), /output tokens · 40 input/);
+        assert.doesNotMatch(await page.content(), /PRIVATE-THINKING/);
+        if (process.env.EXPLORER_SCREENSHOT_DIR) {
+          await page.screenshot({ path: join(process.env.EXPLORER_SCREENSHOT_DIR, "turn-under-call.png"), fullPage: true });
+        }
+
         api.release();
-        await page.waitForFunction(() => document.querySelector("#turns-state")?.textContent === "The run has finished.",
+        await page.waitForFunction(() => document.querySelector(".live-turn-state")?.textContent.startsWith("The turn has ended."),
           { timeout: 60000 });
-        assert.equal(await page.$$eval("#turns-rows tr", (rows) => rows.length), 0);
+        // Once the run has finished, its page has no turns section, and nothing is listed.
+        for (let i = 0; i < 120 && (await cli("run", "show", started.id)).status !== "completed"; i++)
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        await page.goto(origin + "/runs/" + started.id);
+        assert.equal(await page.$("#turns"), null);
         assert.deepEqual((await cli("turn", "progress", started.id)).turns, []);
         const shown = await cli("run", "show", started.id);
         assert.equal(shown.status ?? shown.run?.status, "completed", JSON.stringify(shown));

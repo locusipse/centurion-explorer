@@ -5,7 +5,7 @@ What changed in each tagged release of Centurion Explorer, newest first.
 ## Unreleased
 
 - A running model turn is shown under its call (change P-146, Centurion
-  ADR-0123). The activity logs page shows a running `turn.call`'s text so
+  ADR-0123). The activity logs page opens a running `turn.call` and shows its text so
   far, its tool uses with their targets and status, and its usage, polled
   once a second. When the turn ends, the page says to refresh for the
   finished call. Explorer reads `centurion.turn_progress.v2`, and still
