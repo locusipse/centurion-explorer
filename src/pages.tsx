@@ -210,6 +210,17 @@ function PendingWork({
     </section>
   );
 }
+/** The input's top-level keys and size, so a collapsed input says what it holds (change P-123). */
+export function inputSummary(input: unknown) {
+  const size = new TextEncoder().encode(JSON.stringify(input) ?? "").length;
+  const bytes = size < 1024 ? size + " bytes" : (size / 1024).toFixed(1) + " KiB";
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return "Input (" + bytes + ")";
+  const keys = Object.keys(input);
+  if (keys.length === 0) return "Input: empty";
+  const shown = keys.slice(0, 8).join(", ") + (keys.length > 8 ? ", and " + (keys.length - 8) + " more" : "");
+  return "Input: " + shown + " (" + bytes + ")";
+}
+
 export function detail({ run, activities, interactions }: Detail, liveTerminals = false, bundle?: { label: string; href: string }, gates: GatesView = { state: "unconfigured" }, offers?: ReadonlySet<string>) {
   return layout(
     run.id,
@@ -263,11 +274,17 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
           "Pending interactions": interactions,
         }).map(([key, value]) => (
           <details key={key}>
-            <summary>{key}</summary>
+            <summary>{key === "Input" ? inputSummary(value) : key}</summary>
             <Json value={value} />
           </details>
         ))}
       </section>
+      {!isFinal(run.status) && (
+        <section id="running-now" aria-labelledby="running-now-title" hidden>
+          <h2 id="running-now-title">Running now</h2>
+          <ul id="running-now-rows" />
+        </section>
+      )}
       {!isFinal(run.status) && (
         <section id="turns" aria-labelledby="turns-title">
           <h2 id="turns-title">Streaming model turns</h2>
