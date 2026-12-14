@@ -13,7 +13,12 @@ export interface Step {
   started_at_ms: number;
   /** When its last call finished, when every call has. */
   finished_at_ms?: number;
+  /** The link to the span of the call the line describes, when a trace URL is configured (change P-126). */
+  trace_url?: string;
 }
+
+/** Makes the trace link of the call a line describes, or nothing. */
+export type TraceLink = (call: Effect) => string | undefined;
 
 const maxLine = 240;
 const maxCommand = 120;
@@ -110,22 +115,27 @@ function processLine(calls: Effect[]) {
   return "git " + names.join(", ");
 }
 
-/** The line of one activity's calls, in the order they were made. */
-function line(calls: Effect[]) {
-  if (calls.some((call) => call.capture !== "full")) {
-    return [...new Set(calls.map((call) => call.capability))].join(", ");
-  }
+/** The line of one activity's calls, in the order they were made, and the call it is mostly about. */
+function line(calls: Effect[]): { text: string; call: Effect } {
+  const names = () => [...new Set(calls.map((call) => call.capability))].join(", ");
   const agent = calls.find((call) => call.capability === "agent.run");
-  if (agent) return agentLine(agent);
   const turn = calls.find((call) => call.capability === "turn.call");
-  if (turn) return turnLine(turn);
+  const main = agent ?? turn ?? calls.find((call) => call.capability === "process.exec" && !isGit(argvOf(call))) ?? calls[0];
+  if (calls.some((call) => call.capture !== "full")) return { text: names(), call: main };
+  if (agent) return { text: agentLine(agent), call: agent };
+  if (turn) return { text: turnLine(turn), call: turn };
   const processes = calls.filter((call) => call.capability === "process.exec");
-  if (processes.length) return processLine(processes);
-  return [...new Set(calls.map((call) => call.capability))].join(", ");
+  if (processes.length) return { text: processLine(processes), call: main };
+  return { text: names(), call: main };
+}
+
+function argvOf(call: Effect) {
+  const argv = record(call.input).argv;
+  return Array.isArray(argv) ? argv.filter((word): word is string => typeof word === "string") : [];
 }
 
 /** One step per activity of @p calls, keyed by activity id. */
-export function describe(calls: Effect[]): Record<string, Step> {
+export function describe(calls: Effect[], link?: TraceLink): Record<string, Step> {
   const byActivity = new Map<string, Effect[]>();
   for (const call of calls) {
     const group = byActivity.get(call.activity_id);
@@ -138,10 +148,13 @@ export function describe(calls: Effect[]): Record<string, Step> {
     const running = group.some((call) => call.finished_at_ms === undefined && call.state !== "finished" && call.state !== "failed");
     const started = Math.min(...group.map((call) => call.started_at_ms));
     const finished = running ? undefined : Math.max(...group.map((call) => call.finished_at_ms ?? call.started_at_ms));
-    let body = line(group);
+    const described = line(group);
+    let body = described.text;
     if (finished !== undefined) body += ", " + duration(finished - started);
+    const url = link?.(described.call);
     steps[activity] = {
       text: cut(body, maxLine),
+      ...(url ? { trace_url: url } : {}),
       state: running ? "running" : "finished",
       started_at_ms: started,
       ...(finished !== undefined ? { finished_at_ms: finished } : {}),

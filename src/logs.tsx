@@ -96,8 +96,43 @@ function Commands({ call }: { call: Effect }) {
     </section>
   );
 }
-function Call({ call }: { call: Effect }) {
+interface RecordedTool {
+  tool: string;
+  target?: string;
+  status: string;
+}
+// The tool uses an agent call recorded other than Bash (Centurion ADR-0120 section 2): each one's tool, target and status.
+function Tools({ call }: { call: Effect }) {
+  const output = call.output as Record<string, unknown> | null | undefined;
+  if (call.capability !== "agent.run" || !output || typeof output !== "object" || !Array.isArray(output.tools)) return null;
+  const tools = output.tools.filter(
+    (item): item is RecordedTool =>
+      item !== null && typeof item === "object" && typeof item.tool === "string" && typeof item.status === "string",
+  );
+  return (
+    <section className="commands tools">
+      <h4>Tool uses</h4>
+      {tools.length ? (
+        <ul>
+          {tools.map((item, i) => (
+            <li key={i}>
+              <code>{item.tool}{typeof item.target === "string" ? " " + item.target : ""}</code>
+              <span className="status" data-state={item.status === "ran" ? "completed" : "failed"}>
+                {item.status}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No tool uses recorded.</p>
+      )}
+      {output.tools_truncated === true && <p>More tools were used than were recorded.</p>}
+    </section>
+  );
+}
+function Call({ call, trace }: { call: Effect; trace?: (call: Effect) => string | undefined }) {
   const start = new Date(call.started_at_ms).toISOString();
+  const traceHref = trace?.(call);
   return (
     <details className="effect" id={"call-" + call.id}>
       <summary>
@@ -111,6 +146,7 @@ function Call({ call }: { call: Effect }) {
             ? "In progress"
             : call.finished_at_ms - call.started_at_ms + " ms"}
         </small>
+        {traceHref && <> <a className="trace-link" href={traceHref} target="_blank" rel="noopener noreferrer">trace ↗</a></>}
       </summary>
       <dl>
         <dt>Started</dt>
@@ -150,6 +186,7 @@ function Call({ call }: { call: Effect }) {
       </dl>
       <Usage calls={[call]} />
       <Commands call={call} />
+      <Tools call={call} />
       {(["input", "output", "failure"] as const)
         .filter((key) => Object.hasOwn(call, key))
         .map((key) => (
@@ -210,6 +247,7 @@ export function activityLogs(
   event?: number,
   live: Terminal[] = [],
   outputs = new Set<number>(),
+  trace?: (call: Effect) => string | undefined,
 ) {
   const run = "/runs/" + encodeURIComponent(runId),
     logs = run + "/logs";
@@ -298,7 +336,7 @@ export function activityLogs(
                           <a href={logs + "/artifacts/" + call.id + "/" + file.sha256 + "/" + file.name}>
                             Download {file.name}</a> · {file.size_bytes} bytes
                         </p>)}
-                        <Call call={call} />
+                        <Call call={call} trace={trace} />
                       </div>
                     ))}
                   </section>

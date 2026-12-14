@@ -27,7 +27,7 @@ let start = 0,
 let entries: Entry[] = [];
 let refreshTimer: number | undefined;
 // One line per activity, from the run's recorded calls (change P-123), read again while the run moves.
-let steps: Record<string, { text: string; state: string; started_at_ms: number }> = {};
+let steps: Record<string, { text: string; state: string; started_at_ms: number; trace_url?: string }> = {};
 let stepsTimer: number | undefined;
 // The activities with a call started and not finished, and since when; the section is on the page only while the run is not.
 function showRunning() {
@@ -43,12 +43,23 @@ function showRunning() {
   }));
   section.hidden = running.length === 0;
 }
+// A link to the step's span in the trace viewer (change P-126); it opens beside the page.
+function traceLink(url: string) {
+  const link = document.createElement("a");
+  link.className = "trace-link";
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = " trace ↗";
+  return link;
+}
 function describeRows() {
   showRunning();
   rows.querySelectorAll<HTMLElement>("[data-activity]").forEach((row) => {
     const line = row.querySelector<HTMLElement>(".step-line");
-    const text = steps[row.dataset.activity ?? ""]?.text;
-    if (line && text) line.textContent = "  " + text;
+    const step = steps[row.dataset.activity ?? ""];
+    if (line && step?.text) line.textContent = "  " + step.text;
+    if (line && step?.trace_url && !row.querySelector(".trace-link")) line.after(traceLink(step.trace_url));
   });
 }
 function refreshSteps() {
@@ -122,6 +133,8 @@ function add(e: Entry) {
     line.className = "step-line";
     line.textContent = steps[e.activity_id] ? "  " + steps[e.activity_id].text : "";
     summary.append(line);
+    const url = steps[e.activity_id]?.trace_url;
+    if (url) line.after(traceLink(url));
   }
   payload.textContent = JSON.stringify(
     { causation_event_id: e.causation_event_id, payload: e.payload },
