@@ -1,6 +1,7 @@
 export function backend(base) {
-  return async function load(version, ref, after, status) {
+  return async function load(version, ref, after, status, review) {
     const params = new URLSearchParams();
+    if (review) params.set("review", "1");
     if (version) params.set("version", version);
     if (ref) params.set("ref", ref);
     if (after) params.set("after", after);

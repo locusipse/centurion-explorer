@@ -29,3 +29,9 @@ Filter the selected run by event name, command key, attempt ID, time or exact se
 The event inspector opens the exact sequence using the existing history stream. Payload and Event show the recorded payload and complete record respectively. Use Inspect attempt when the event names an activity attempt. The viewer keeps payload contents out of the URL and session storage.
 
 A selected active run listens for new sequences. Snapshot polling also checks the connection and refreshes the run list every two seconds. The viewer keeps the current event selected and counts new records. An expanded document remains readable while changes are pending. Stage walkthrough advances at a fixed 1.4 seconds per stage and groups parallel children together. The timeline shows recorded timestamps in UTC.
+
+### Run overview and comparison
+
+Open `#view=Overview` for status counts across all accessible runs, including children. Each run is counted once. Recent runs and failure shortcuts follow the current history page. The sidebar search narrows the list only. Status filters change the page data.
+
+Open `#ref=<run>&view=Compare` to suggest the latest completed execution of the same workflow and version across all accessible runs. It can be newer than the selected run. Explorer scans run metadata across pages and loads details for the chosen baseline on demand. Choosing a baseline explicitly adds `&baseline=<run>` to the link. An unavailable explicit baseline stays unavailable until another is selected. Stage alignment uses kind, name and occurrence in execution order. Click either side to open that execution's graph. Full comparison opens the existing Explorer report for terminal runs.

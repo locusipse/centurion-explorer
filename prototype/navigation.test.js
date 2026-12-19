@@ -460,3 +460,96 @@ test("run-wide events do not inherit an adjacent stage, even on legacy links", a
   assert.equal(q("#eventRows").children.length, 2);
   close();
 });
+
+test("overview excludes pinned runs and opens the activity before workflow failure", async (t) => {
+  const failed = run("a");
+  failed.nodes[0].kind = "workflow";
+  failed.events.push({
+    seq: 3,
+    stageId: "first",
+    kind: "workflow.failed",
+    at: 3,
+  });
+  const { mount, q, w, until, click } = viewer(t, "#view=Overview", () => ({
+    revision: "1",
+    data: [failed, { ...run("b"), pinned: true }],
+  }));
+  t.after(mount());
+  await until(() => q(".review"));
+  assert.equal(q(".strip strong").textContent, "1");
+  click("fault:0");
+  assert.match(w.location.hash, /event=2/);
+  click("back");
+  await until(() => q(".review"));
+  assert.equal(w.location.hash, "#view=Overview");
+});
+test("comparison aligns repeated stages and links to the baseline's own IDs", async (t) => {
+  const a = { ...run("a"), version: 1 },
+    b = { ...run("b", "Completed"), version: 1 };
+  a.nodes[1].name = b.nodes[1].name = "first";
+  b.nodes[1].id = "alternate";
+  const { mount, q, w, until, click } = viewer(
+    t,
+    "#ref=a&view=Compare",
+    () => ({
+      revision: "1",
+      data: [a, b, { ...run("c", "Completed"), version: 2 }],
+    }),
+  );
+  t.after(mount());
+  await until(() => q("tr.changed"));
+  assert.match(q(".pair").textContent, /BaselineExample · v1/);
+  assert.match(q("tbody").textContent, /first #2/);
+  q('tbody [data-index="1"][data-side=right]').click();
+  assert.match(w.location.hash, /ref=b.*sel=alternate/);
+  click("back");
+  await until(() => q(".review select"));
+  const select = q(".review select");
+  select.value = "1";
+  select.dispatchEvent(new w.Event("change"));
+  assert.match(w.location.hash, /baseline=c/);
+  assert.match(q(".pair").textContent, /BaselineExample · v2/);
+});
+test("an unavailable explicit baseline never falls back to a different success", async (t) => {
+  const { mount, q, until } = viewer(
+    t,
+    "#ref=a&view=Compare&baseline=missing",
+    () => ({
+      revision: "1",
+      data: [
+        { ...run("a"), version: 1 },
+        { ...run("b", "Completed"), version: 1 },
+      ],
+    }),
+  );
+  t.after(mount());
+  await until(() => q(".review select"));
+  assert.match(q(".review").textContent, /Baseline unavailable/);
+  assert.equal(q("table"), null);
+});
+
+test("global totals and latest matching baseline cross discovery pages", async (t) => {
+  const a = { ...run("a"), version: 1 },
+    b = { ...run("b", "Completed"), version: 1 };
+  const index = [a, b, { ...b, source: "c", version: 2 }].map((x, i) => ({
+    ref: x.source,
+    name: x.title,
+    status: x.status,
+    start: i + 1,
+    elapsed: 1,
+    version: x.version,
+  }));
+  const { q, click, until, mount } = viewer(t, "#view=Overview", (p) => ({
+    revision: "1",
+    next: "more",
+    data: p.get("ref") === "b" ? [a, { ...b, pinned: true }] : [a],
+    index: p.has("review") ? index : undefined,
+  }));
+  t.after(mount());
+  await until(() => q(".strip"));
+  assert.equal(q(".strip strong").textContent, "3");
+  click("compareRun:0");
+  await until(() => q("table"));
+  assert.equal(q("select").options.length, 3);
+  assert.match(q(".pair").textContent, /BaselineExample · v1Completedb/);
+});

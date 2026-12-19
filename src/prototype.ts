@@ -193,6 +193,44 @@ async function project(
   };
 }
 
+// Only retain fields used for discovery. Never accumulate run inputs or results.
+export async function runIndex(
+  page: (after?: string) => Promise<RunPage>,
+  bundles: Awaited<ReturnType<typeof catalog>>,
+) {
+  const names = new Map(bundles?.map((b) => [b.definition_id, b]));
+  const seen = new Set<string>(),
+    cursors = new Set<string>();
+  const records = [];
+  let after: string | undefined;
+  for (;;) {
+    const { runs, next } = await page(after);
+    for (const r of runs) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
+      const bundle = names.get(r.definition_id);
+      const start = Date.parse(r.created_at);
+      records.push({
+        ref: r.id,
+        name: bundle?.name || r.definition_id,
+        bundle: bundle?.name,
+        version: bundle?.version,
+        parent: r.parent_run_id,
+        status:
+          r.status.charAt(0).toUpperCase() +
+          r.status.slice(1).replaceAll("_", " "),
+        start,
+        elapsed: Date.parse(r.updated_at) - start,
+        sequence: r.last_event_sequence,
+      });
+    }
+    if (!next) return records;
+    if (cursors.has(next)) throw Error("Repeated run history cursor");
+    cursors.add(next);
+    after = next;
+  }
+}
+
 // Keep the requested run available independently of the discovery page.
 export async function liveRuns(
   src: Source,
@@ -224,11 +262,26 @@ export async function liveRuns(
       "/",
     );
   const keys = runs.map(keyFor);
+  const includeIndex =
+    params.get("review") === "1" && (after || next || status !== "all");
+  const metadata = includeIndex ? await catalog(socket, scope) : undefined;
+  const index = includeIndex
+    ? await runIndex(
+        (cursor) =>
+          query<RunPage>(socket, scope, "run.list", {
+            status: "all",
+            limit: 50,
+            ...(cursor ? { after: cursor } : {}),
+          }),
+        metadata ?? null,
+      )
+    : undefined;
   const revision = createHash("sha256")
-    .update(JSON.stringify([keys, size, next]))
+    .update(JSON.stringify([keys, size, next, index]))
     .digest("hex");
   if (revision === params.get("version")) return { revision };
-  const bundles = await catalog(socket, scope);
+  const bundles =
+    metadata === undefined ? await catalog(socket, scope) : metadata;
   let retry = false;
   async function entry(r: Run, i: number, key: string) {
     const bundle = bundles?.find((b) => b.definition_id === r.definition_id);
@@ -306,5 +359,5 @@ export async function liveRuns(
     )
       retry = true;
   }
-  return { revision: retry ? null : revision, data, next };
+  return { revision: retry ? null : revision, data, next, index };
 }

@@ -1,3 +1,4 @@
+import { overview, comparison, reviewStyles, failure } from "./review.js";
 import {
   timelineView,
   readEvent,
@@ -56,7 +57,7 @@ export function mountApp(
   const workspace = createWorkspace(host, {
     standalone,
     route,
-    accent: styles,
+    accent: styles + reviewStyles,
   });
   const { root, $, signal, docs, reader } = workspace;
   let timer;
@@ -83,6 +84,7 @@ export function mountApp(
   let query = "",
     cursors = [],
     nextPage,
+    historyIndex,
     statuses = [],
     evals = false,
     pending = "",
@@ -189,6 +191,12 @@ export function mountApp(
   apply(navigation.value);
   pending = navigation.initial;
   function hash(state) {
+    if (state.view === "Overview") return "#view=Overview";
+    if (state.view === "Compare")
+      return makeRoute(state.ref || sets[state.i].ref, {
+        view: "Compare",
+        ...(state.baseline ? { baseline: state.baseline } : {}),
+      });
     if (state.error) return pending || (state.ref ? makeRoute(state.ref) : "#");
     const { view, tab, event } = state;
     return makeRoute(state.ref || sets[state.i].ref, {
@@ -215,6 +223,15 @@ export function mountApp(
   });
   function go(next, reset = false, restore = null, saved = false) {
     halt();
+    if (
+      ["Compare", "Overview"].includes(next.view) &&
+      !historyIndex &&
+      (nextPage || cursors.length || filter !== "All")
+    ) {
+      navigation.flush();
+      pending = hash(next);
+      return refresh(true, restore, !restore);
+    }
     const old = s,
       changed = !g || g.ref !== sets[next.i]?.ref;
     if (old && !restore && !saved) {
@@ -233,7 +250,7 @@ export function mountApp(
     g = sets[s.i];
     syncWatch();
     app.className = "explorer";
-    if (s.error) {
+    if (s.error || s.view === "Overview") {
       activity.reset();
       observer?.disconnect();
       dispose?.();
@@ -241,26 +258,43 @@ export function mountApp(
       $("inspect").replaceChildren();
       $("head").replaceChildren();
       $("content").className = "";
-      $("content").innerHTML =
-        "<section class=summary><h1>" +
-        esc(s.error) +
-        "</h1>" +
-        mono(s.ref || "") +
-        "<p>Choose a run or check the link.</p>" +
-        btn("datasets", "Browse runs", "History", "border") +
-        "</section>";
+      if (s.view === "Overview") {
+        $("head").innerHTML = "<div class=heading><h1>Run overview</h1></div>";
+        $("content").innerHTML = overview(
+          sets,
+          filter,
+          cursors.length + 1,
+          destination,
+          historyIndex,
+        );
+        $("content").scrollTop = restore?.scroll || 0;
+      } else
+        $("content").innerHTML =
+          "<section class=summary><h1>" +
+          esc(s.error) +
+          "</h1>" +
+          mono(s.ref || "") +
+          "<p>Choose a run or check the link.</p>" +
+          btn("datasets", "Browse runs", "History", "border") +
+          "</section>";
     } else {
       n = inspectedNode();
       if (!tabs().includes(s.tab)) s.tab = "Details";
       top();
-      rendering = true;
-      try {
-        inspector(restore);
-      } finally {
-        rendering = false;
+      if (s.view === "Compare") {
+        activity.reset();
+        $("inspect").replaceChildren();
+      } else {
+        rendering = true;
+        try {
+          inspector(restore);
+        } finally {
+          rendering = false;
+        }
       }
     }
-    if (standalone) document.title = (g?.name || s.error) + " · " + title();
+    if (standalone)
+      document.title = (g?.name || s.error || s.view) + " · " + title();
     panels();
     sidebar();
     header();
@@ -268,7 +302,7 @@ export function mountApp(
       if (redraw) {
         draw(restore?.cam || positions.get(g.ref));
         $("content").scrollTop = restore?.scroll || 0;
-        $("body").scrollTop = restore?.body || 0;
+        if ($("body")) $("body").scrollTop = restore?.body || 0;
         if (restore?.view !== "Timeline" && s.event && s.view === "Timeline")
           $("content")
             .querySelector(".exact")
@@ -313,8 +347,8 @@ export function mountApp(
   }
   function panels() {
     app.classList.toggle("hide-nav", navHide);
-    app.classList.toggle("hide-ins", insHide || !g);
-    $("inspect").hidden = insHide || !g;
+    app.classList.toggle("hide-ins", insHide || !g || s?.view === "Compare");
+    $("inspect").hidden = insHide || !g || s?.view === "Compare";
     navigation.schedule();
     $("nav").hidden = navHide;
   }
@@ -340,7 +374,7 @@ export function mountApp(
           `<a class="compare" target="_blank" rel="noopener" href="${esc(api + runPath() + "/flow")}">Current UI ${icon("ExternalLink", 14)}</a>`
         : "") +
       `<button class="search" data-act="search" aria-label="Search workspace">${icon("Search")}<span>Search</span><kbd>⌘ K</kbd></button>` +
-      (g
+      (g && s.view !== "Compare"
         ? tool(
             "right",
             "PanelRight",
@@ -410,8 +444,8 @@ export function mountApp(
     const input = root.activeElement === $("find") ? $("find") : null;
     $("navcontent").innerHTML =
       '<nav aria-label="Explorer">' +
-      destination("", "Overview") +
-      btn("datasets", "Runs", "", "active") +
+      btn("overview", "Overview", "", active(s.view === "Overview")) +
+      btn("datasets", "Runs", "", active(s.view !== "Overview")) +
       destination("bundles", "Workflows") +
       (evals ? destination("evals", "Evaluations") : "") +
       "</nav>" +
@@ -438,7 +472,7 @@ export function mountApp(
           (nextPage ? btn("older", "Older", "ChevronRight") : "") +
           "</div>"
         : "") +
-      (g
+      (g && s.view !== "Compare"
         ? "<div class=sidehead><b>Stages · " +
           esc(g.ref.slice(-8)) +
           "</b>" +
@@ -533,6 +567,7 @@ export function mountApp(
       ["Graph", "Workflow"],
       ["Timeline", "List"],
       ["Lua", "Code2"],
+      ["Compare", "GitFork"],
     ];
     const heading = g.name;
     const sub =
@@ -573,6 +608,20 @@ export function mountApp(
     $("content").className = "";
     $("content").replaceChildren();
     highlight();
+    if (s.view === "Compare") {
+      const container = document.createElement("div");
+      $("content").append(container);
+      return comparison(
+        container,
+        g,
+        sets,
+        s.baseline,
+        load,
+        openRef,
+        destination,
+        historyIndex,
+      );
+    }
     if (s.view === "Summary") return summary();
     if (s.view === "Timeline") return timeline();
     if (s.view === "Lua")
@@ -1152,6 +1201,18 @@ export function mountApp(
       storeCamera();
       return navigation.go(a === "back" ? -1 : 1);
     }
+    if (a === "overview") {
+      if (compact) navHide = true;
+      return go({ view: "Overview" }, true);
+    }
+    if (a === "compareRun") return openRef(sets[idx].ref, { view: "Compare" });
+    if (a === "fault") {
+      const d = sets[idx],
+        event = failure(d);
+      insHide = false;
+      if (compact) navHide = true;
+      return openRef(d.ref, { event: event.seq });
+    }
     if (a === "data") {
       dismiss();
       openRef(sets[idx].ref);
@@ -1178,6 +1239,7 @@ export function mountApp(
     }
     if (a === "view") {
       dismiss();
+      if (v === "Compare") return openRef(g.ref, { view: v });
       const q = { ...s, view: v };
       return go(q, true);
     }
@@ -1329,6 +1391,7 @@ export function mountApp(
         ref,
         cursors.at(-1),
         filter,
+        ["Overview", "Compare"].includes(paramsOf(url).get("view")),
       );
       if (signal.aborted || token !== generation) return;
       lastSync = Date.now();
@@ -1345,16 +1408,27 @@ export function mountApp(
         return;
       }
       const before = snapshot();
+      if (
+        ["Overview", "Compare"].includes(paramsOf(url).get("view")) &&
+        (result.next || cursors.length || filter !== "All") &&
+        !result.index
+      )
+        throw Error("Incomplete run index");
       nextPage = result.next;
+      historyIndex = result.index;
       evals = result.evals;
       statuses = result.statuses || [];
       ingest(result.data);
       const target = pending || workspace.getHash();
       const next = resolve(target, sets, base);
-      const same = g && g.ref === next.ref;
+      const same =
+        (s?.view === "Overview" && next.view === "Overview") ||
+        (g && g.ref === next.ref);
       if (
         !force &&
         same &&
+        g &&
+        next.view !== "Compare" &&
         !next.error &&
         sets[next.i].revision === g.revision &&
         sets[next.i].children.map((c) => c.ref + c.revision).join() ===

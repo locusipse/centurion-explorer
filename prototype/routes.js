@@ -4,6 +4,7 @@ export function route(ref, options = {}) {
 }
 export function resolve(hash, sets, base) {
   const p = paramsOf(hash);
+  if (p.get("view") === "Overview") return { view: "Overview" };
   const ref = p.get("ref") ?? sets[0]?.ref;
   const d = sets.find((d) => d.ref === ref);
   if (!d || d.unavailable)
@@ -17,6 +18,8 @@ export function resolve(hash, sets, base) {
     };
   const state = base(d.idx);
   state.ref = ref;
+  if (p.get("view") === "Compare")
+    return { ...state, view: "Compare", baseline: p.get("baseline") };
   if (p.has("sel")) {
     const node = d.byId.get(p.get("sel"));
     if (!node) return { ref, error: "Stage unavailable" };
