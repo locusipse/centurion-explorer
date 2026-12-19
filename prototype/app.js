@@ -1,3 +1,4 @@
+import { workspaceView, workspaceStyles } from "./workspace.js";
 import { overview, comparison, reviewStyles, failure } from "./review.js";
 import {
   timelineView,
@@ -57,7 +58,7 @@ export function mountApp(
   const workspace = createWorkspace(host, {
     standalone,
     route,
-    accent: styles + reviewStyles,
+    accent: styles + reviewStyles + workspaceStyles,
   });
   const { root, $, signal, docs, reader } = workspace;
   let timer;
@@ -281,7 +282,7 @@ export function mountApp(
       n = inspectedNode();
       if (!tabs().includes(s.tab)) s.tab = "Details";
       top();
-      if (s.view === "Compare") {
+      if (wideView()) {
         activity.reset();
         $("inspect").replaceChildren();
       } else {
@@ -345,10 +346,13 @@ export function mountApp(
     pending = url;
     refresh(true, null, true);
   }
+  function wideView() {
+    return ["Compare", "Workspace"].includes(s?.view);
+  }
   function panels() {
     app.classList.toggle("hide-nav", navHide);
-    app.classList.toggle("hide-ins", insHide || !g || s?.view === "Compare");
-    $("inspect").hidden = insHide || !g || s?.view === "Compare";
+    app.classList.toggle("hide-ins", insHide || !g || wideView());
+    $("inspect").hidden = insHide || !g || wideView();
     navigation.schedule();
     $("nav").hidden = navHide;
   }
@@ -374,7 +378,7 @@ export function mountApp(
           `<a class="compare" target="_blank" rel="noopener" href="${esc(api + runPath() + "/flow")}">Current UI ${icon("ExternalLink", 14)}</a>`
         : "") +
       `<button class="search" data-act="search" aria-label="Search workspace">${icon("Search")}<span>Search</span><kbd>⌘ K</kbd></button>` +
-      (g && s.view !== "Compare"
+      (g && !wideView()
         ? tool(
             "right",
             "PanelRight",
@@ -472,7 +476,7 @@ export function mountApp(
           (nextPage ? btn("older", "Older", "ChevronRight") : "") +
           "</div>"
         : "") +
-      (g && s.view !== "Compare"
+      (g && !wideView()
         ? "<div class=sidehead><b>Stages · " +
           esc(g.ref.slice(-8)) +
           "</b>" +
@@ -568,6 +572,7 @@ export function mountApp(
       ["Timeline", "List"],
       ["Lua", "Code2"],
       ["Compare", "GitFork"],
+      ["Workspace", "FileText"],
     ];
     const heading = g.name;
     const sub =
@@ -579,7 +584,7 @@ export function mountApp(
       g.events.length +
       " events";
     $("head").innerHTML =
-      `<div id=freshness role=status></div><div class="heading"><h1 title="${esc(heading)}">${esc(heading)}</h1>${pill(g.status)}${space}${s.view === "Graph" ? btn("replay", "Stage walkthrough", "Play", "border", "Step through stages every 1.4 seconds") : ""}</div><div class=subtitle>${esc(sub)}</div>${waitingMessage(g) ? "<div class=waiting role=status>" + icon("Activity", 13) + esc(waitingMessage(g)) + "</div>" : ""}<nav class=views>${items.map(([v, i]) => btn("view:" + v, v, i, active(v === s.view))).join("")}${destination(runPath() + "/logs", "Logs")}${destination(runPath() + "/workspace", "Workspace")}</nav>`;
+      `<div id=freshness role=status></div><div class="heading"><h1 title="${esc(heading)}">${esc(heading)}</h1>${pill(g.status)}${space}${s.view === "Graph" ? btn("replay", "Stage walkthrough", "Play", "border", "Step through stages every 1.4 seconds") : ""}</div><div class=subtitle>${esc(sub)}</div>${waitingMessage(g) ? "<div class=waiting role=status>" + icon("Activity", 13) + esc(waitingMessage(g)) + "</div>" : ""}<nav class=views>${items.map(([v, i]) => btn("view:" + v, v, i, active(v === s.view))).join("")}${destination(runPath() + "/logs", "Logs")}</nav>`;
   }
   function pick(idx, focus = false) {
     if (idx >= g.nodes.length) {
@@ -620,6 +625,19 @@ export function mountApp(
         openRef,
         destination,
         historyIndex,
+      );
+    }
+    if (s.view === "Workspace") {
+      const panel = document.createElement("section");
+      panel.className = "review workfiles";
+      $("content").append(panel);
+      return workspaceView(
+        panel,
+        api,
+        g.ref,
+        reader,
+        destination(runPath() + "/workspace", "Full workspace"),
+        signal,
       );
     }
     if (s.view === "Summary") return summary();
@@ -1052,7 +1070,7 @@ export function mountApp(
       return activity.choose(undefined, undefined, "Attempts");
     if (a === "retryCalls") return activity.load();
     if (a === "format") {
-      if (doc.views && docEl !== $("bigread")) {
+      if (doc.views && docEl !== $("bigread") && s.view !== "Workspace") {
         s.format = v;
         navigation.write(hash(s));
       }

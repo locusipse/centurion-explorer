@@ -12,7 +12,7 @@ Use the run history search to narrow the current page by workflow, version, ID o
 
 Copy link includes the run ID, view, stage ID, inspector tab and selected event sequence. For example, `/prototype#ref=RUN_ID&event=8` opens the eighth event. Explicit links take precedence over the last visit. The standalone viewer saves UI state including the search query in the current browser tab. Embedded instances use independent in-memory history.
 
-Summary, Graph, Timeline and Lua use the prototype. The external links open existing Explorer pages, including logs, artifacts and workspace files. Run `npm --prefix prototype test` from the repository root to rebuild assets and exercise navigation.
+Summary, Graph, Timeline, Lua, Compare and Workspace use the prototype. The external links open existing Explorer pages, including logs, artifacts and workspace files. Run `npm --prefix prototype test` from the repository root to rebuild assets and exercise navigation.
 
 ## Activity inspector
 
@@ -35,3 +35,9 @@ A selected active run listens for new sequences. Snapshot polling also checks th
 Open `#view=Overview` for status counts across all accessible runs, including children. Each run is counted once. Recent runs and failure shortcuts follow the current history page. The sidebar search narrows the list only. Status filters change the page data.
 
 Open `#ref=<run>&view=Compare` to suggest the latest completed execution of the same workflow and version across all accessible runs. It can be newer than the selected run. Explorer scans run metadata across pages and loads details for the chosen baseline on demand. Choosing a baseline explicitly adds `&baseline=<run>` to the link. An unavailable explicit baseline stays unavailable until another is selected. Stage alignment uses kind, name and occurrence in execution order. Click either side to open that execution's graph. Full comparison opens the existing Explorer report for terminal runs.
+
+### Workspace
+
+Open `#ref=<run>&view=Workspace` to browse the run’s workspace. Files loads the live tree from the daemon and requests file contents only when selected. Refresh rereads the listing. Markdown, Lua and JSON use the shared reader. Binary files show their byte count.
+
+Changes lists recorded snapshots and their diffs. Specs shows recorded spec revisions. Both use the root run returned by the scoped run lookup and the existing Centurion store readers. Configure `EXPLORER_CENTURION`, `EXPLORER_CENTURION_STORE` and the matching `EXPLORER_CENTURION_DATABASE` to enable history. Full workspace opens the existing Explorer page. Back returns to the previous selection. File previews are local to this view and their contents stay out of links and saved navigation.

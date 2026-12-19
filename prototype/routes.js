@@ -40,7 +40,8 @@ export function resolve(hash, sets, base) {
   }
   const view = p.get("view"),
     tab = p.get("tab");
-  if (["Summary", "Graph", "Timeline", "Lua"].includes(view)) state.view = view;
+  if (["Summary", "Graph", "Timeline", "Lua", "Workspace"].includes(view))
+    state.view = view;
   if (
     ["Details", "Attempts", "Input", "Output", "Failure", "Events"].includes(
       tab,

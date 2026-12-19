@@ -84,6 +84,7 @@ export async function fakeDaemon(path, state) {
         } else if (frame.op === "run.follow") {
           // Nothing more happens to the run: the follow stays open until the daemon retires or the client goes.
           follows.add({ socket, id: frame.id });
+          state?.onEvent?.({ event: "follow" });
         } else if (frame.op === "centurion.workspace.tree" || frame.op === "centurion.workspace.file") {
           const answer = world.workspace[frame.op.slice("centurion.workspace.".length)](frame.args);
           answer.error ? fail(answer.error.code, answer.error.details) : reply(answer.result);

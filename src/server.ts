@@ -282,6 +282,32 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       return;
     }
     if (!policyPath && process.env.EXPLORER_PROTOTYPE === "1" && req.method === "GET") {
+      if (url.pathname === "/prototype/workspace") {
+        const id = url.searchParams.get("run");
+        const path = url.searchParams.get("path");
+        if (!id || (path !== null && !pathShape(path))) {
+          res.writeHead(400).end();
+          return;
+        }
+        const { run } = await query<Detail>(local.socket, local.scope, "run.get", { run_id: id });
+        const live = liveServed(await servedOps(local));
+        res.setHeader("Content-Type", "application/json");
+        if (path !== null) {
+          if (!live) {
+            res.writeHead(404).end();
+            return;
+          }
+          const result = await readWorkspaceFile(local, run.id, path);
+          res.end(JSON.stringify(result));
+          return;
+        }
+        const [view, files] = await Promise.all([
+          collect(local, run),
+          live ? readTree(local, run.id) : undefined,
+        ]);
+        res.end(JSON.stringify({ ...view, files }));
+        return;
+      }
       if (url.pathname === "/prototype/activity") {
         const run = url.searchParams.get("run");
         const activity = url.searchParams.get("activity");

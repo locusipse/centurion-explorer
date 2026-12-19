@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -50,16 +51,18 @@ async function service(env) {
   const web = spawn(process.execPath, ["dist/server.js"], {
     env: { ...process.env, PORT: String(port), EXPLORER_SOCKET: "", EXPLORER_SCOPE: "local", EXPLORER_HOSTED_CONFIG: "",
       EXPLORER_CENTURION: "", EXPLORER_CENTURION_STORE: "", ...env },
-    stdio: ["ignore", "ignore", "inherit"],
+    stdio: ["ignore", "pipe", "inherit"],
   });
-  for (let i = 0; i < 100; i++) {
-    if (web.exitCode !== null) throw Error("the service exited");
-    try {
-      await fetch(origin + "/style.css");
-      break;
-    } catch {
-      await sleep(50);
-    }
+  // Even a stylesheet request takes a hold. Wait for listen without touching the daemon.
+  const lines = createInterface({ input: web.stdout });
+  try {
+    const [line] = await once(lines, "line", { signal: AbortSignal.timeout(10000) });
+    assert.equal(line, "Centurion Explorer at " + origin + "/runs");
+  } catch (error) {
+    web.kill();
+    throw error;
+  } finally {
+    lines.close();
   }
   return {
     origin,
@@ -84,6 +87,7 @@ async function stream(origin) {
   return { abort: () => abort.abort(), ended };
 }
 
+const released = (hold) => (e) => e.event === "release" && e.pid === hold.pid && e.hold_id === hold.hold_id;
 const held = (pid) => (events) => events.find((e) => e.event === "hold" && (pid === undefined || e.pid === pid));
 
 test("the settings: off without the command and in hosted mode, defaults from the ADR, and contradictions refused", () => {
@@ -108,10 +112,12 @@ test("with no daemon, a request starts the command, holds the daemon while it is
   const fake = await setup();
   const web = await service({ EXPLORER_DAEMON_COMMAND: fake.command, EXPLORER_CENTURION_DATABASE: fake.database });
   try {
+    assert.deepEqual(await fake.events(), [], "listening does not start the daemon");
     const response = await fetch(web.origin + "/runs");
     assert.equal(response.status, 200);
     await response.text();
-    const events = await fake.until((all) => all.some((e) => e.event === "release") && all, "the release");
+    const pageHold = await fake.until(held(), "the page hold");
+    const events = await fake.until((all) => all.some(released(pageHold)) && all, "the page release");
     const start = events.find((e) => e.event === "start");
     assert.deepEqual(start.args, ["--database", fake.database, "--idle-exit", "5m"]);
     assert.ok(events.some((e) => e.event === "serving"));
@@ -121,13 +127,14 @@ test("with no daemon, a request starts the command, holds the daemon while it is
     await readFile(fake.database + ".serve.log");
 
     // An open event stream is a browser connection: the daemon is held until the stream closes.
-    const before = (await fake.events()).length;
     const open = await stream(web.origin);
-    await fake.until((all) => all.slice(before).find((e) => e.event === "hold"), "the stream's hold");
+    const streamHold = await fake.until((all) => held()(all.slice(events.length)), "the stream's hold");
+    assert.notEqual(streamHold.hold_id, pageHold.hold_id);
+    await fake.until((all) => all.some((e) => e.event === "follow"), "the open follow");
     await sleep(200);
-    assert.ok(!(await fake.events()).slice(before).some((e) => e.event === "release"), "released while the stream is open");
+    assert.ok(!(await fake.events()).some(released(streamHold)), "released while the stream is open");
     open.abort();
-    await fake.until((all) => all.slice(before).find((e) => e.event === "release"), "the release after the stream");
+    await fake.until((all) => all.some(released(streamHold)), "the release after the stream");
     // A daemon that already answers is joined, not started again.
     assert.equal((await fake.events()).filter((e) => e.event === "start").length, 1);
   } finally {
@@ -160,6 +167,7 @@ test("a retiring daemon: Explorer waits for it to go, starts the next one and ho
   try {
     const open = await stream(web.origin);
     const first = await fake.until(held(), "the first hold");
+    await fake.until((all) => all.some((e) => e.event === "follow"), "the open follow");
     process.kill(first.pid, "SIGUSR2");
     // The follow ends with `shutdown`; the browser reconnects, as EventSource does, while the old daemon still drains.
     await open.ended;

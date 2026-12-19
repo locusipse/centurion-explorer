@@ -553,3 +553,97 @@ test("global totals and latest matching baseline cross discovery pages", async (
   assert.equal(q("select").options.length, 3);
   assert.match(q(".pair").textContent, /BaselineExample · v1Completedb/);
 });
+
+test("workspace reads files on demand, ignores stale reads and preserves stage navigation", async (t) => {
+  let finish;
+  const slow = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const calls = [];
+  const { q, w, mount, until, click } = viewer(t, "#ref=a&sel=second", (p) => {
+    if (!p.has("run")) return { revision: "1", data: [run("a")] };
+    if (p.has("path")) {
+      calls.push(p.get("path"));
+      if (p.get("path") === "slow") return slow;
+      return {
+        state: "ok",
+        file: {
+          path: "guide.md",
+          state: "live",
+          encoding: "utf-8",
+          text: "# A guide",
+        },
+      };
+    }
+    return {
+      run: "a",
+      root: "root",
+      files: {
+        state: "ok",
+        tree: {
+          files: ["slow", "guide.md"].map((path) => ({
+            path,
+            size: 3,
+            kind: "file",
+          })),
+        },
+      },
+      snapshots: {
+        state: "ok",
+        value: [
+          {
+            run: "a",
+            label: "First",
+            at: 1,
+            snapshot: {
+              base_commit: "abc",
+              head: "def",
+              diff: "+<script>bad</script>\n-previous",
+              files: [{ path: "<b>", status: "M", added: 1, removed: 1 }],
+            },
+          },
+        ],
+      },
+      spec: {
+        state: "ok",
+        history: {
+          conductors: [
+            {
+              conductor_run_id: "root",
+              versions: [
+                { path: "spec.md", revision: 1, text: "# Requirements" },
+              ],
+            },
+          ],
+        },
+      },
+    };
+  });
+  t.after(mount());
+  await until(() => q(".card"));
+  click("view:Workspace");
+  await until(() => q(".choices button"));
+  assert.deepEqual(calls, []);
+  q(".choices button").click();
+  q(".choices button:last-child").click();
+  await until(() => q(".preview h1"));
+  finish({ state: "ok", file: { state: "live", path: "slow", text: "late" } });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(q(".preview h1").textContent, "A guide");
+  q("[data-section=Changes]").click();
+  assert.match(q(".insert").textContent, /<script>/);
+  assert.equal(q(".preview script"), null);
+  q("[data-section=Specs]").click();
+  assert.equal(q(".preview h1").textContent, "Requirements");
+  const filter = q(".choices input");
+  filter.value = "missing";
+  filter.dispatchEvent(new w.Event("input"));
+  assert.equal(q(".preview").textContent, "");
+  filter.value = "";
+  filter.dispatchEvent(new w.Event("input"));
+  assert.equal(q(".preview h1").textContent, "Requirements");
+  assert(q(".choices button.active"));
+  click("back");
+  await until(() => q(".card"));
+  assert.match(w.location.hash, /sel=second/);
+});
