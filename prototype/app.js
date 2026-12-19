@@ -1,3 +1,4 @@
+import { createActivityInspector } from "./activity.js";
 import { styles } from "./navigation.js";
 import { resolve, paramsOf, route as makeRoute } from "./routes.js";
 import { backend } from "./backend.js";
@@ -95,6 +96,7 @@ export function mountApp(
       view: s?.view,
       scroll: $("content").scrollTop,
       body: $("body")?.scrollTop,
+      article: $("body")?.querySelector("article")?.scrollTop,
       list: $("runs")?.scrollTop,
       outline: $("outline")?.scrollTop,
     };
@@ -128,6 +130,17 @@ export function mountApp(
       refresh(true, value);
     },
   });
+  let rendering = false;
+  const activity = createActivityInspector({
+    api,
+    workspace,
+    current: () => ({ g, n, s }),
+    navigate: (next) => go(next),
+    destination: (...args) => destination(...args),
+    remember: () => {
+      if (!rendering) navigation.write(hash(s));
+    },
+  });
   apply(navigation.value);
   pending = navigation.initial;
   function hash(state) {
@@ -138,6 +151,9 @@ export function mountApp(
       tab,
       sel: sets[state.i].nodes[state.sel].id,
       ...(event ? { event } : {}),
+      ...(state.attempt ? { attempt: state.attempt } : {}),
+      ...(state.call != null ? { call: state.call } : {}),
+      ...(state.format ? { format: state.format } : {}),
     });
   }
   function storeCamera() {
@@ -166,6 +182,7 @@ export function mountApp(
     g = sets[s.i];
     app.className = "explorer";
     if (s.error) {
+      activity.reset();
       observer?.disconnect();
       dispose?.();
       dispose = canvas = graph = viewPos = n = null;
@@ -184,7 +201,12 @@ export function mountApp(
       n = g.nodes[s.sel];
       if (!tabs().includes(s.tab)) s.tab = "Details";
       top();
-      inspector();
+      rendering = true;
+      try {
+        inspector(restore);
+      } finally {
+        rendering = false;
+      }
     }
     if (standalone) document.title = (g?.name || s.error) + " · " + title();
     panels();
@@ -473,7 +495,15 @@ export function mountApp(
       if (child?.childRef) return openRef(child.childRef);
       return;
     }
-    const a = { ...s, sel: idx, event: undefined, tab: "Details" };
+    const a = {
+      ...s,
+      sel: idx,
+      attempt: undefined,
+      call: undefined,
+      format: undefined,
+      event: undefined,
+      tab: "Details",
+    };
     if (["Summary", "Lua"].includes(s.view)) a.view = "Graph";
     if (compact) navHide = true;
     insHide = false;
@@ -602,13 +632,24 @@ export function mountApp(
       "</div>";
   }
   function tabs() {
+    if (n.activity)
+      return [
+        "Details",
+        "Attempts",
+        "Input",
+        "Output",
+        ...(s.tab === "Failure" ? ["Failure"] : []),
+        "Events",
+      ];
     return ["Details", ...(n.input ? ["Input"] : []), "Events"];
   }
   function docFor() {
     return [n.label + " / prompt", n.input.prompt, "Markdown"];
   }
-  function inspector() {
+  function inspector(restore) {
     const b = workspace.inspect(n, tabs, s, kindIcon);
+    if (n.activity && s.tab !== "Events") return activity.show(restore);
+    activity.reset();
     if (["JSON", "Notes", "Input"].includes(s.tab))
       return reader(b, ...docFor());
     if (s.tab === "Events") {
@@ -633,15 +674,6 @@ export function mountApp(
         ? btn("failed", "Inspect failed activity", "CircleAlert", "border wide")
         : "") +
       field("Status", pill(n.status)) +
-      (n.activity
-        ? field(
-            "Activity",
-            destination(
-              runPath() + "/logs?activity=" + encodeURIComponent(n.activity),
-              "Attempts & output",
-            ),
-          )
-        : "") +
       (n.time ? field("Duration", sec(n.time)) : "") +
       field("Started", mono(stamp(g.events[n.first - 1].at) + " UTC")) +
       field(
@@ -732,9 +764,9 @@ export function mountApp(
       html;
     if (!modal.open) modal.showModal();
   }
-  function bigread(name, value, type, initial) {
+  function bigread(name, value, type, initial, views) {
     dialog(name, "<div id=bigread></div>", "big");
-    reader($("bigread"), name, value, type, initial);
+    reader($("bigread"), name, value, type, initial, views);
   }
   function search() {
     workspace.search(dialog, g, sets, kindIcon, (d) => ({
@@ -822,9 +854,24 @@ export function mountApp(
     const idx = Number(v);
     const docEl = b.closest(".reader"),
       doc = docs.get(docEl);
-    if (a === "format") return reader(docEl, doc.name, doc.value, doc.type, v);
+    if (a === "call") {
+      const [i, k] = v.split(",").map(Number);
+      const t = activity.attempt(i);
+      return activity.choose(t, t.calls[k], "Details");
+    }
+    if (a === "attemptId") return copy(activity.attempt(idx).id);
+    if (a === "resetCalls")
+      return activity.choose(undefined, undefined, "Attempts");
+    if (a === "retryCalls") return activity.load();
+    if (a === "format") {
+      if (doc.views && docEl !== $("bigread")) {
+        s.format = v;
+        navigation.write(hash(s));
+      }
+      return reader(docEl, doc.name, doc.value, doc.type, v, doc.views);
+    }
     if (a === "bigdoc")
-      return bigread(doc.name, doc.value, doc.type, doc.initial);
+      return bigread(doc.name, doc.value, doc.type, doc.initial, doc.views);
     if (a === "copydoc") return copy(doc.display);
     if (a === "permalink") return copy(api + "prototype" + hash(s));
     if (a === "lookup" && query.trim()) {
@@ -985,7 +1032,7 @@ export function mountApp(
       return;
     }
     if (a === "tab") {
-      go({ ...s, tab: v });
+      go({ ...s, tab: v, format: undefined });
       return;
     }
     if (a === "view") {
@@ -1023,6 +1070,9 @@ export function mountApp(
       go({
         ...s,
         sel: ev.stage,
+        attempt: ev.attempt,
+        call: undefined,
+        format: undefined,
         event: ev.seq,
         tab: "Events",
         view: "Timeline",
@@ -1176,7 +1226,14 @@ export function mountApp(
             : restore ||
                 (same
                   ? before
-                  : { ...before, view: null, cam: null, scroll: 0, body: 0 }),
+                  : {
+                      ...before,
+                      view: null,
+                      cam: null,
+                      scroll: 0,
+                      body: 0,
+                      article: 0,
+                    }),
         );
       }
       revision = result.revision;

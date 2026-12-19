@@ -63,8 +63,8 @@ function viewer(t, hash, source) {
     Object.defineProperty(w.HTMLElement.prototype, k, { get: () => v });
   w.fetch = async (path) => ({
     ok: true,
-    json: () =>
-      w.JSON.parse(JSON.stringify(source(new URL(path).searchParams))),
+    json: async () =>
+      w.JSON.parse(JSON.stringify(await source(new URL(path).searchParams))),
   });
   const script = w.document.createElement("script");
   script.textContent = readFileSync(
@@ -173,5 +173,122 @@ test("fan-out renders only its own children, drills down and restores parent", a
   w.history.back();
   await until(() => q(".card.child"));
   assert.match(w.location.hash, /ref=parent/);
+  close();
+});
+
+import { payloadFor, attemptsFor, selection } from "./activity.js";
+const effect = (id, attempt_id) => ({
+  id,
+  attempt_id,
+  capability: "agent.run",
+  state: "finished",
+  capture: "full",
+  started_at_ms: 10,
+  finished_at_ms: 20,
+  input: { prompt: "**Hi**\nthere", model: "test" },
+  output: { answer: "**Result**", extra: 5 },
+});
+function example() {
+  const d = run("example");
+  d.nodes[0].activity = "a";
+  d.nodes[1].activity = "b";
+  d.events[0].stageId = "first";
+  d.events[0].attempt = "later";
+  d.events[0].at = 50;
+  return d;
+}
+test("attempt links use stable identities and retain attempts without calls", () => {
+  const groups = attemptsFor(
+    [effect(1, "early"), effect(2, "early")],
+    [{ attempt: "later", seq: 5 }],
+  );
+  assert.equal(groups.length, 2);
+  assert.equal(selection(groups, { event: 5 }).attempt.id, "later");
+  assert.equal(
+    selection(groups, { attempt: "later", call: 1 }).call,
+    undefined,
+  );
+  assert.equal(selection(groups, { attempt: "early", call: "2" }).call.id, 2);
+  assert.equal(
+    payloadFor(
+      { capture: "metadata", reason: "Not retained", output: "bad" },
+      "output",
+    ).message,
+    "Not retained",
+  );
+  assert.equal(
+    payloadFor({ capture: "full", output: null }, "output").views[0].value,
+    "null",
+  );
+  assert.equal(
+    payloadFor({ capture: "full", output: { structured: false } }, "output")
+      .views[0].value,
+    "false",
+  );
+});
+test("switching calls changes the inspected payload and the permalink", async (t) => {
+  const records = [
+    effect(1, "early"),
+    {
+      ...effect(2, "early"),
+      failure: { message: "oops" },
+      output: { structured: { ok: false } },
+    },
+  ];
+  const { mount, q, w, click, until } = viewer(
+    t,
+    "#ref=example&tab=Output&attempt=early&call=1",
+    (p) => (p.has("activity") ? records : { data: [example()] }),
+  );
+  const close = mount();
+  await until(() => q(".Markdown strong"));
+  assert.equal(q(".Markdown strong").textContent, "Result");
+  click("format:JSON");
+  assert.match(w.location.hash, /format=JSON/);
+  assert.equal(JSON.parse(q(".JSON code").textContent).extra, 5);
+  let copied;
+  Object.defineProperty(w.navigator, "clipboard", {
+    value: {
+      writeText: (text) => {
+        copied = text;
+      },
+    },
+  });
+  click("copydoc");
+  assert.equal(JSON.parse(copied).answer, "**Result**");
+  click("tab:Attempts");
+  click("call:0,1");
+  assert.match(w.location.hash, /call=2/);
+  click("tab:Failure");
+  assert.match(q(".JSON").textContent, /oops/);
+  click("tab:Output");
+  assert.deepEqual(JSON.parse(q(".JSON code").textContent), { ok: false });
+  click("tab:Attempts");
+  assert.match(q("#body").textContent, /No calls recorded/);
+  click("event:1");
+  assert.match(w.location.hash, /event=1/);
+  click("tab:Input");
+  await until(() => q(".notice")?.textContent.includes("No calls recorded"));
+  assert.equal(q(".document"), null);
+  close();
+});
+test("late responses cannot replace a different stage's inspector", async (t) => {
+  let release;
+  const delayed = new Promise((resolve) => (release = resolve));
+  const { mount, click, until, q } = viewer(t, "#ref=example&tab=Input", (p) =>
+    !p.has("activity")
+      ? { data: [example()] }
+      : p.get("activity") === "a"
+        ? delayed
+        : [{ ...effect(5, "b"), input: "current stage" }],
+  );
+  const close = mount();
+  await until(() => q(".notice"));
+  click("pick:1");
+  click("tab:Input");
+  await until(() => q(".Text"));
+  release([effect(9, "old")]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(q(".Text").textContent, "current stage");
   close();
 });

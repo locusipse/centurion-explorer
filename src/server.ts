@@ -282,6 +282,19 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       return;
     }
     if (!policyPath && process.env.EXPLORER_PROTOTYPE === "1" && req.method === "GET") {
+      if (url.pathname === "/prototype/activity") {
+        const run = url.searchParams.get("run");
+        const activity = url.searchParams.get("activity");
+        if (!run || !activity) {
+          res.writeHead(400).end();
+          return;
+        }
+        const { activityCalls } = await import("./prototype.js");
+        const calls = await activityCalls(local, run, activity);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+          .end(JSON.stringify(calls));
+        return;
+      }
       if (url.pathname === "/prototype/data") {
         const {liveRuns} = await import("./prototype.js");
         const status = url.searchParams.get("status") || "all";

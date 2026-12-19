@@ -27,6 +27,7 @@ export function resolve(hash, sets, base) {
     if (!event || (p.has("sel") && event.stage !== state.sel))
       return { ref, error: "Event unavailable" };
     state.event = event.seq;
+    if (event.attempt) state.attempt = event.attempt;
     state.sel = event.stage;
     state.view = "Timeline";
     state.tab = "Events";
@@ -34,6 +35,17 @@ export function resolve(hash, sets, base) {
   const view = p.get("view"),
     tab = p.get("tab");
   if (["Summary", "Graph", "Timeline", "Lua"].includes(view)) state.view = view;
-  if (["Details", "Input", "Events"].includes(tab)) state.tab = tab;
+  if (
+    ["Details", "Attempts", "Input", "Output", "Failure", "Events"].includes(
+      tab,
+    )
+  )
+    state.tab = tab;
+  if (d.nodes[state.sel]?.activity) {
+    if (p.has("attempt")) state.attempt = p.get("attempt");
+    if (p.has("call")) state.call = p.get("call");
+    if (["Markdown", "Text", "Preview", "JSON"].includes(p.get("format")))
+      state.format = p.get("format");
+  }
   return state;
 }

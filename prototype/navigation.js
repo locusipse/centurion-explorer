@@ -24,4 +24,25 @@ export const styles = `
 .card.child.Completed{border-color:#7cb4a2}
 .card.child:hover{border-color:var(--accent);background:var(--pale)}
 .explorer #head .views{scrollbar-width:thin}
+#inspect>.views{justify-content:space-between;gap:5px;padding:0 12px;flex-wrap:wrap;margin-top:4px}
+#inspect>.views button{font-size:12px}
+#inspect .notice{color:var(--dim);font-size:12px;line-height:1.55;background:var(--muted);padding:10px 12px;border-radius:8px;margin:10px 0;overflow-wrap:anywhere}
+.call-controls{margin-bottom:12px}
+.insbody.payload{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:0}
+.payload>.reader{flex:1}
+.payload .call-controls{padding:10px 14px;margin:0;background:#f7f9fb;border-bottom:1px solid var(--line)}
+.attempt{padding:10px;border:1px solid var(--line);border-radius:9px;margin-bottom:12px;overflow-wrap:anywhere}
+.attempt.chosen{border-color:var(--accent)}
+.attempt>code,.receipt>code{display:block;font-size:11px;color:var(--dim);overflow-wrap:anywhere}
+.attempt>.textlink{display:block;margin:6px 0}
+.call-row{display:flex;justify-content:flex-start;width:100%;white-space:normal;text-align:left;font-size:12px;padding:8px 6px;margin-top:10px;background:var(--muted);border-radius:6px}
+.call-row.active{background:var(--tint);color:var(--accent)}
+.attempt small{display:block;margin:6px}
+.receipt{margin:16px 0;font-size:12px}
+.receipt summary{cursor:pointer;font-weight:600}
+.insbody .field>div{overflow-wrap:anywhere;max-width:72%}
+.insbody .chunk{justify-content:space-between}
+.insbody .snippet{white-space:pre-wrap;overflow-wrap:anywhere}
+.payload .filename{font-size:11.5px}
+.payload .document.Text pre{white-space:pre-wrap}
 `;

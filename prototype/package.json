@@ -10,6 +10,6 @@
     "jsdom": "^31.3.0"
   },
   "dependencies": {
-    "@locusipse/ui-framework": "file:vendor/locusipse-ui-framework-0.2.0.tgz"
+    "@locusipse/ui-framework": "file:vendor/locusipse-ui-framework-0.3.0.tgz"
   }
 }

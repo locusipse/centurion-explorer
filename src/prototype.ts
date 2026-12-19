@@ -1,3 +1,5 @@
+import type { Effect } from "./logs.js";
+import { captureReasons } from "./recording.js";
 import { createHash } from "node:crypto";
 import {
   type Detail,
@@ -16,11 +18,57 @@ import {
 } from "./stages.js";
 
 type Source = { socket: string; scope: string };
-type Call = {
-  capability: string;
-  capture: string;
-  input?: Record<string, unknown>;
-};
+// Activity evidence is fetched only for the selected stage. Never cache
+// retained payloads in a completed graph or expose non-full call fields.
+export function describeCall(call: Effect) {
+  const {
+    id,
+    activity_id,
+    attempt_id,
+    position,
+    capability,
+    state,
+    capture,
+    started_at_ms,
+    finished_at_ms,
+    reuses,
+    implementation,
+    rule,
+    input_digest,
+  } = call;
+  return {
+    id,
+    activity_id,
+    attempt_id,
+    position,
+    capability,
+    state,
+    capture,
+    started_at_ms,
+    finished_at_ms,
+    reuses,
+    implementation,
+    rule,
+    input_digest,
+    reason: captureReasons[capture],
+    ...(capture === "full"
+      ? { input: call.input, output: call.output, failure: call.failure }
+      : {}),
+  };
+}
+export async function activityCalls(
+  { socket, scope }: Source,
+  run_id: string,
+  activity_id: string,
+) {
+  const { calls } = await query<{ calls: Effect[] }>(
+    socket,
+    scope,
+    "run.effects",
+    { run_id, activity_id },
+  );
+  return calls.filter((c) => c.activity_id === activity_id).map(describeCall);
+}
 const cache = new Map<string, Awaited<ReturnType<typeof project>>>();
 
 async function project(
@@ -52,6 +100,10 @@ async function project(
     const stageId = recordStage(stages, e);
     events.push({
       stageId,
+      attempt:
+        typeof e.payload?.attempt_id === "string"
+          ? e.payload.attempt_id
+          : undefined,
       seq: e.sequence,
       kind: e.type,
       key: e.command_key,
@@ -78,21 +130,7 @@ async function project(
     const first = t.first.sequence,
       last = t.last.sequence;
     let input;
-    if (t.activity) {
-      const { calls } = await query<{ calls: Call[] }>(
-        socket,
-        scope,
-        "run.effects",
-        { run_id: run.id, activity_id: t.activity },
-      );
-      const data = calls.find(
-        (c) => c.capture === "full" && c.capability === "agent.run",
-      )?.input;
-      if (data && typeof data.prompt === "string") {
-        const { prompt, vendor, model, effort } = data;
-        input = { prompt, vendor, model, effort };
-      }
-    } else if (t.id === "workflow.started" && run.input != null) {
+    if (t.id === "workflow.started" && run.input != null) {
       input = {
         prompt:
           typeof run.input === "string"
@@ -149,7 +187,7 @@ async function project(
     lua,
     initial: (
       nodes.find((n) => n.kind === "activity" && n.status === "Failed") ??
-      nodes.find((n) => n.input?.model) ??
+      nodes.find((n) => n.activity) ??
       nodes[0]
     ).id,
   };
