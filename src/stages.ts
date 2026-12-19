@@ -83,6 +83,7 @@ export function recordStage(stages: Map<string, Stage>, event: StageEvent) {
   if ("result" in payload) stage.result = payload.result;
   if (event.activity_id) stage.activity = event.activity_id;
   stages.set(id, stage);
+  return id;
 }
 
 // Connect each stage to the most recent completed stages on its execution paths.

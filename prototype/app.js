@@ -1,7 +1,11 @@
+import { styles } from "./navigation.js";
+import { resolve, paramsOf, route as makeRoute } from "./routes.js";
 import { backend } from "./backend.js";
 import { createModel } from "./model.js";
 import {
   createWorkspace,
+  createNavigation,
+  externalLink,
   mount,
   icon,
   esc,
@@ -45,8 +49,12 @@ export function mountApp(
   const api = new URL(baseURL, location.href).href.replace(/\/?$/, "/");
   const load = backend(api);
   const { sets, base, project, ingest } = createModel();
-  const workspace = createWorkspace(host, { standalone, route, accent: "" });
-  const { root, $, signal, docs, reader, history } = workspace;
+  const workspace = createWorkspace(host, {
+    standalone,
+    route,
+    accent: styles,
+  });
+  const { root, $, signal, docs, reader } = workspace;
   let timer;
   const modal = $("modal"),
     app = $("app");
@@ -67,110 +75,168 @@ export function mountApp(
     compact = host.clientWidth < 920,
     navHide = host.clientWidth < 920,
     insHide = host.clientWidth < 720;
-  let trail = [],
-    cursor = -1,
-    replayCam;
-  const keys = ["sel", "focus", "feature"];
-  const hash = (state) => {
-    const d = sets[state.i];
-    const params = new URLSearchParams({
-      ref: d.ref,
-      view: state.view,
-      tab: state.tab,
+  let query = "",
+    cursors = [],
+    nextPage,
+    statuses = [],
+    evals = false,
+    pending = "",
+    generation = 0;
+  const positions = new Map();
+  function snapshot() {
+    return {
+      filter,
+      query,
+      cursors,
+      navHide,
+      insHide,
+      compact,
+      cam: viewPos || positions.get(g?.ref),
+      view: s?.view,
+      scroll: $("content").scrollTop,
+      body: $("body")?.scrollTop,
+      list: $("runs")?.scrollTop,
+      outline: $("outline")?.scrollTop,
+    };
+  }
+  function apply(value) {
+    if (!value) return;
+    query = value.query || "";
+    filter = value.filter || "All";
+    cursors = value.cursors || [];
+    if (value.compact === compact) {
+      navHide = value.navHide;
+      insHide = value.insHide;
+    }
+  }
+  const navigation = createNavigation(workspace, {
+    key: standalone ? "centurion:v2:" + api : undefined,
+    snapshot,
+    restore(url, value) {
+      dismiss();
+      halt();
+      const samePage =
+        value &&
+        value.filter === filter &&
+        value.cursors.at(-1) === cursors.at(-1);
+      apply(value);
+      if (samePage && sets.some((d) => d.ref === paramsOf(url).get("ref"))) {
+        pending = url;
+        return go(resolve(url, sets, base), true, value);
+      }
+      pending = url;
+      refresh(true, value);
+    },
+  });
+  apply(navigation.value);
+  pending = navigation.initial;
+  function hash(state) {
+    if (state.error) return pending || (state.ref ? makeRoute(state.ref) : "#");
+    const { view, tab, event } = state;
+    return makeRoute(state.ref || sets[state.i].ref, {
+      view,
+      tab,
+      sel: sets[state.i].nodes[state.sel].id,
+      ...(event ? { event } : {}),
     });
-    for (const k of keys) params.set(k, d.nodes[state[k]].id);
-    return "#" + params;
-  };
-  function decode() {
-    const p = new URLSearchParams(workspace.getHash().slice(1));
-    const i = Math.max(
-      0,
-      sets.findIndex((v) => v.ref === p.get("ref")),
-    );
-    const a = base(i),
-      d = sets[i];
-    if (d.ref !== p.get("ref")) return a;
-    for (const k of keys)
-      if (d.byId.has(p.get(k))) a[k] = d.byId.get(p.get(k)).idx;
-    if (["Graph", "Timeline", "Lua"].includes(p.get("view")))
-      a.view = p.get("view");
-    if (
-      ["Details", "Input", "Events", "Contract", "JSON", "Notes"].includes(
-        p.get("tab"),
-      )
-    )
-      a.tab = p.get("tab");
-    return a;
   }
   function storeCamera() {
-    if (!s) return;
-    const x = { state: s, cam: viewPos, scroll: $("content").scrollTop };
-    trail[cursor] = x;
-    history.replaceState({ cursor, ...x }, "", hash(s));
+    if (!g || s.error) return;
+    if (viewPos) {
+      positions.set(g.ref, viewPos);
+      if (positions.size > 50) positions.delete(positions.keys().next().value);
+    }
+    navigation.schedule();
   }
-  function go(next, reset = false, restore = null, resume = null) {
+  root.addEventListener("scroll", navigation.schedule, {
+    capture: true,
+    signal,
+  });
+  function go(next, reset = false, restore = null) {
     halt();
-    if (!restore) storeCamera();
     const old = s,
-      changed = !old || old.i !== next.i;
-    const redraw =
-      reset ||
-      changed ||
-      old.view !== next.view ||
-      old.focus !== next.focus ||
-      old.feature !== next.feature ||
-      !!restore;
+      changed = !g || g.ref !== sets[next.i]?.ref;
+    if (old && !restore) {
+      storeCamera();
+      navigation.flush();
+    }
+    if (restore?.cam && next.ref) positions.set(next.ref, restore.cam);
+    const redraw = reset || changed || old?.view !== next.view || !!restore;
     s = next;
     g = sets[s.i];
-    n = g.nodes[s.sel];
-    if (changed) {
-      filter = "All";
-      navHide = host.clientWidth < 920;
-      insHide = host.clientWidth < 720;
-    }
-    if (!tabs().includes(s.tab)) s.tab = "Details";
-    if (!restore) {
-      trail.splice(++cursor);
-      trail.push({ state: s });
-      const h = { cursor, state: s };
-      if (!old) history.replaceState(h, "", hash(s));
-      else history.pushState(h, "", hash(s));
-    }
     app.className = "explorer";
-    if (standalone) document.title = g.name + " · " + title(g);
+    if (s.error) {
+      observer?.disconnect();
+      dispose?.();
+      dispose = canvas = graph = viewPos = n = null;
+      $("inspect").replaceChildren();
+      $("head").replaceChildren();
+      $("content").className = "";
+      $("content").innerHTML =
+        "<section class=summary><h1>" +
+        esc(s.error) +
+        "</h1>" +
+        mono(s.ref || "") +
+        "<p>Choose a run or check the link.</p>" +
+        btn("datasets", "Browse runs", "History", "border") +
+        "</section>";
+    } else {
+      n = g.nodes[s.sel];
+      if (!tabs().includes(s.tab)) s.tab = "Details";
+      top();
+      inspector();
+    }
+    if (standalone) document.title = (g?.name || s.error) + " · " + title();
     panels();
     sidebar();
     header();
-    top();
-    inspector();
-    if (redraw) {
-      draw(restore?.cam || resume?.cam);
-      $("content").scrollTop = restore?.scroll || resume?.scroll || 0;
-    } else {
-      highlight();
-      if (s.view === "Timeline") timeline();
+    if (g) {
+      if (redraw) {
+        draw(restore?.cam || positions.get(g.ref));
+        $("content").scrollTop = restore?.scroll || 0;
+        $("body").scrollTop = restore?.body || 0;
+        if (restore?.view !== "Timeline" && s.event && s.view === "Timeline")
+          $("content")
+            .querySelector(".exact")
+            ?.scrollIntoView({ block: "center" });
+      } else {
+        highlight();
+        if (s.view === "Timeline") timeline();
+        if (canvas && old.sel !== s.sel) reveal();
+      }
     }
-    if (!redraw && canvas && old.sel !== s.sel) reveal();
+    if (restore) {
+      $("runs").scrollTop = restore.list || 0;
+      if ($("outline")) $("outline").scrollTop = restore.outline || 0;
+    }
+    const url = hash(s);
+    pending = "";
+    navigation.write(url, !!old && !restore);
+    updateArrows();
   }
-  workspace.listen((e) => {
-    const state = e.state;
-    if (!s) return;
-    if (state?.state) {
-      cursor = state.cursor;
-      trail[cursor] = state;
-      go(decode(), true, state);
-    } else {
-      const a = decode();
-      cursor++;
-      trail[cursor] = { state: a };
-      go(a, true, trail[cursor]);
-      storeCamera();
+  function updateArrows() {
+    for (const [a, delta] of [
+      ["back", -1],
+      ["next", 1],
+    ])
+      $("bar").querySelector('[data-act="' + a + '"]').disabled =
+        !navigation.canGo(delta);
+  }
+  function openRef(ref, options = {}) {
+    const url = makeRoute(ref, options);
+    if (sets.some((d) => d.ref === ref)) {
+      pending = url;
+      return go(resolve(url, sets, base), true);
     }
-  });
+    navigation.flush();
+    pending = url;
+    refresh(true, null, true);
+  }
   function panels() {
     app.classList.toggle("hide-nav", navHide);
-    app.classList.toggle("hide-ins", insHide);
-    $("inspect").hidden = insHide;
+    app.classList.toggle("hide-ins", insHide || !g);
+    $("inspect").hidden = insHide || !g;
+    navigation.schedule();
     $("nav").hidden = navHide;
   }
   function highlight() {
@@ -188,69 +254,210 @@ export function mountApp(
       tool("back", "ChevronLeft", "Back") +
       tool("next", "ChevronRight", "Forward") +
       divider() +
-      `<div class="crumb">${btn("switch", title(g))}${icon("ChevronRight", 13)}${btn("datasets", "Runs")}${icon("ChevronRight", 13)}<b>${esc(g.source.slice(-8))}</b></div>` +
+      `<div class="crumb">${btn("datasets", "Runs")}${g ? icon("ChevronRight", 13) + parentButton() + "<b>" + esc(g.ref.slice(-8)) + "</b>" : ""}</div>` +
       space +
-      `<a class="compare" target="_blank" rel="noopener" href="${esc(api) + "runs/" + encodeURIComponent(g.source) + "/flow"}">Current UI ${icon("ExternalLink", 14)}</a><button class="search" data-act="search" aria-label="Search workspace">${icon("Search")}<span>Search</span><kbd>⌘ K</kbd></button>` +
-      tool("right", "PanelRight", "Toggle inspector", insHide ? "" : "active");
-    for (const [a, v] of [
-      ["back", cursor <= 0],
-      ["next", cursor >= trail.length - 1],
-    ])
-      $("bar").querySelector('[data-act="' + a + '"]').disabled = v;
+      (g
+        ? tool("permalink", "Copy", "Copy link") +
+          `<a class="compare" target="_blank" rel="noopener" href="${esc(api + runPath() + "/flow")}">Current UI ${icon("ExternalLink", 14)}</a>`
+        : "") +
+      `<button class="search" data-act="search" aria-label="Search workspace">${icon("Search")}<span>Search</span><kbd>⌘ K</kbd></button>` +
+      (g
+        ? tool(
+            "right",
+            "PanelRight",
+            "Toggle inspector",
+            insHide ? "" : "active",
+          )
+        : "");
+    updateArrows();
     $("foot").innerHTML =
       btn("about", connection, "Activity", "connection") +
       space +
       tool("shortcuts", "Command", "Keyboard shortcuts");
   }
+  const destination = (path, text) => externalLink(api, path, text);
+  const runPath = () => "runs/" + encodeURIComponent(g.source);
+  function parentButton() {
+    return g?.parent
+      ? btn("parent", "Parent · " + g.parent.slice(-8), "ArrowLeft", "textlink")
+      : "";
+  }
+  function runRow(d) {
+    const id = d.ref.slice(-8),
+      version = d.version != null ? "v" + d.version + " · " : "";
+    return row(
+      "data:" + d.idx,
+      stateIcon(d.status),
+      d.name,
+      version +
+        id +
+        " · " +
+        d.status +
+        " · " +
+        when(d.start) +
+        " UTC" +
+        (d.parent ? " · Child " + (d.itemKey ?? "") : ""),
+      "run " + d.status + active(g === d),
+    );
+  }
+  function list() {
+    const old = $("runs").scrollTop;
+    const term = query.trim().toLowerCase();
+    const runs = sets.filter(
+      (d) =>
+        !d.pinned &&
+        (filter === "All" || filter === "Live" || filter === d.status) &&
+        [
+          d.name,
+          d.source,
+          d.parent,
+          d.itemKey,
+          d.status,
+          d.version != null ? "v" + d.version : "",
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(term),
+    );
+    $("runs").innerHTML =
+      runs.map(runRow).join("") || "<p>No matches on this page.</p>";
+    $("runs").scrollTop = old;
+    $("matches").textContent = runs.length + " runs";
+    root.querySelector("[data-act=lookup]").hidden = !term;
+  }
   function sidebar() {
-    const old = $("navcontent").scrollTop;
-    const runs = sets
-      .filter((d) => filter === "All" || d.status === filter)
-      .sort((a, b) => b.start - a.start);
+    const old = $("runs")?.scrollTop || 0,
+      outline = $("outline")?.scrollTop || 0;
+    const input = root.activeElement === $("find") ? $("find") : null;
     $("navcontent").innerHTML =
-      `<div class=sidehead><b>Run history</b>${space}${tool("filter", "Filter", "Filter runs", filter === "All" ? "" : "active")}</div>` +
+      '<nav aria-label="Explorer">' +
+      destination("", "Overview") +
+      btn("datasets", "Runs", "", "active") +
+      destination("bundles", "Workflows") +
+      (evals ? destination("evals", "Evaluations") : "") +
+      "</nav>" +
+      '<input type=search id=find placeholder="Workflow or run ID" aria-label="Search this page or open a run ID">' +
+      "<div class=sidehead><b id=matches></b>" +
+      space +
+      btn("lookup", "Open ID", "", "textlink") +
       (filter === "All" ? "" : btn("clearfilter", filter, "X", "tag")) +
-      runs
-        .map((d) =>
-          row(
-            "data:" + d.idx,
-            stateIcon(d.status),
-            d.name,
-            when(d.start) + " UTC · " + sec(d.elapsed),
-            "run " + d.status + active(s.i === d.idx),
-          ),
+      tool(
+        "filter",
+        "Filter",
+        "Filter runs",
+        filter === "All" ? "" : "active",
+      ) +
+      "</div>" +
+      '<div class=split-list id=runs aria-label="Run history"></div>' +
+      (nextPage || cursors.length
+        ? "<div class=pager>" +
+          (cursors.length ? btn("newer", "Newer", "ArrowLeft") : "") +
+          space +
+          "Page " +
+          (cursors.length + 1) +
+          space +
+          (nextPage ? btn("older", "Older", "ChevronRight") : "") +
+          "</div>"
+        : "") +
+      (g
+        ? "<div class=sidehead><b>Stages · " +
+          esc(g.ref.slice(-8)) +
+          "</b>" +
+          space +
+          "<span class=count>" +
+          g.nodes.length +
+          "</span></div><div class=split-list id=outline>" +
+          g.nodes
+            .map((v) =>
+              row(
+                "pick:" + v.idx,
+                kindIcon(v),
+                v.name,
+                "",
+                "stage " + v.status + active(v === n),
+                v.status === "Failed" ? "<i class=red></i>" : "",
+              ),
+            )
+            .join("") +
+          "</div>"
+        : "");
+    const find = $("find");
+    find.value = query;
+    find.oninput = () => {
+      query = find.value;
+      list();
+      $("runs").scrollTop = 0;
+      navigation.schedule();
+    };
+    find.onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (
+          /^[0-9a-f-]{36}$/i.test(query.trim()) ||
+          !$("runs").querySelector(".run")
         )
-        .join("") +
-      `<div class=sidehead><b>Run stages</b>${space}<span class=count>${g.nodes.length}</span></div>` +
-      g.nodes
-        .map((v) =>
-          row(
-            "pick:" + v.idx,
-            kindIcon(v),
-            v.name,
-            "",
-            "stage " + v.status + active(v === n),
-            v.status === "Failed" ? "<i class=red></i>" : "",
-          ),
-        )
-        .join("");
-    $("navcontent").scrollTop = old;
-    const item = $("navcontent").querySelector(".active:not(.tool):not(.run)");
-    if (
-      item &&
-      item.getBoundingClientRect().bottom >
-        $("navcontent").getBoundingClientRect().bottom
-    )
-      item.scrollIntoView({ block: "nearest" });
+          root.querySelector("[data-act=lookup]").click();
+        else $("runs").querySelector(".run").click();
+      }
+    };
+    list();
+    $("runs").scrollTop = old;
+    if ($("outline")) $("outline").scrollTop = outline;
+    if (input) {
+      find.focus();
+      find.setSelectionRange(input.selectionStart, input.selectionEnd);
+    }
+  }
+  function summary() {
+    $("content").innerHTML =
+      "<section class=summary>" +
+      label("Run") +
+      field(
+        "Identifier",
+        mono(g.ref) + tool("copyrun", "Copy", "Copy run ID"),
+      ) +
+      field("Status", pill(g.status)) +
+      field("Duration", sec(g.elapsed)) +
+      (g.bundle
+        ? field(
+            "Workflow",
+            destination(
+              "bundles/" +
+                encodeURIComponent(g.bundle) +
+                "/" +
+                encodeURIComponent(g.version),
+              g.bundle + " v" + g.version,
+            ),
+          )
+        : "") +
+      (g.parent
+        ? field(
+            "Launched by",
+            parentButton() + " " + esc(g.parentKey) + " · " + esc(g.itemKey),
+          )
+        : "") +
+      (g.root && g.root !== g.ref && g.root !== g.parent
+        ? btn("root", "Root run", "ArrowLeft")
+        : "") +
+      (g.children.length
+        ? label("Child runs") + g.children.map(runRow).join("")
+        : "") +
+      label("Run resources") +
+      destination(runPath(), "Run details & usage") +
+      destination(runPath() + "/logs", "Activity logs & artifacts") +
+      destination(runPath() + "/workspace", "Workspace") +
+      "</section>";
   }
   function top() {
     const items = [
+      ["Summary", "History"],
       ["Graph", "Workflow"],
       ["Timeline", "List"],
       ["Lua", "Code2"],
     ];
     const heading = g.name;
     const sub =
+      (g.version != null ? "v" + g.version + " · " : "") +
       when(g.start) +
       " UTC  ·  " +
       sec(g.elapsed) +
@@ -258,11 +465,16 @@ export function mountApp(
       g.events.length +
       " events";
     $("head").innerHTML =
-      `<div class="heading"><h1 title="${esc(heading)}">${esc(heading)}</h1>${pill(g.status)}${space}${s.view === "Graph" ? btn("replay", "Replay", "Play", "border") : ""}</div><div class=subtitle>${esc(sub)}</div><nav class=views>${items.map(([v, i]) => btn("view:" + v, v, i, active(v === s.view))).join("")}</nav>`;
+      `<div class="heading"><h1 title="${esc(heading)}">${esc(heading)}</h1>${pill(g.status)}${space}${s.view === "Graph" ? btn("replay", "Replay", "Play", "border") : ""}</div><div class=subtitle>${esc(sub)}</div><nav class=views>${items.map(([v, i]) => btn("view:" + v, v, i, active(v === s.view))).join("")}${destination(runPath() + "/logs", "Logs")}${destination(runPath() + "/workspace", "Workspace")}</nav>`;
   }
   function pick(idx, focus = false) {
-    const a = { ...s, sel: idx, tab: "Details" };
-    if (s.view === "Lua") a.view = "Graph";
+    if (idx >= g.nodes.length) {
+      const child = graph.nodes.find((v) => v.idx === idx);
+      if (child?.childRef) return openRef(child.childRef);
+      return;
+    }
+    const a = { ...s, sel: idx, event: undefined, tab: "Details" };
+    if (["Summary", "Lua"].includes(s.view)) a.view = "Graph";
     if (compact) navHide = true;
     insHide = false;
     go(a);
@@ -274,6 +486,7 @@ export function mountApp(
     $("content").className = "";
     $("content").replaceChildren();
     highlight();
+    if (s.view === "Summary") return summary();
     if (s.view === "Timeline") return timeline();
     if (s.view === "Lua")
       return reader(
@@ -282,9 +495,9 @@ export function mountApp(
         g.lua || "-- No bundled source available for this run.",
         "Lua",
       );
-    graph = project(g, s);
+    graph = project(g);
     $("content").innerHTML =
-      `<div id="surface" class="surface"></div><div class="graphhud">${tool("minus", "Minus", "Zoom out")}<button id="pct" data-act="one" title="Actual size"></button>${tool("plus", "Plus", "Zoom in")}${divider()}${tool("fit", "Scan", "Fit graph")}${tool("center", "Focus", "Center selection")}</div><div class=legend>${graph.nodes.length} ${"stages"}</div>`;
+      `<div id="surface" class="surface"></div><div class="graphhud">${tool("minus", "Minus", "Zoom out")}<button id="pct" data-act="one" title="Actual size"></button>${tool("plus", "Plus", "Zoom in")}${divider()}${tool("fit", "Scan", "Fit graph")}${tool("center", "Focus", "Center selection")}</div><div class=legend>${g.nodes.length} stages${graph.nodes.length > g.nodes.length ? " · " + (graph.nodes.length - g.nodes.length) + " child runs" : ""}</div>`;
     canvas = $("surface");
     graph.cull = true;
     graph.initial = cam || fit();
@@ -326,7 +539,7 @@ export function mountApp(
     const ns = graph.nodes,
       l = Math.min(...ns.map((v) => v.x)),
       t = Math.min(...ns.map((v) => v.y)),
-      r = Math.max(...ns.map((v) => v.x)) + w,
+      r = Math.max(...ns.map((v) => v.x + (v.width ?? w))),
       b = Math.max(...ns.map((v) => v.y)) + h;
     const zoom = Math.max(
       0.05,
@@ -383,7 +596,7 @@ export function mountApp(
       g.events
         .map(
           (e) =>
-            `<button data-act="event:${e.seq}" class="event ${active(e.stage === s.sel)}"><code>#${String(e.seq).padStart(2, "0")}</code>${icon(e.kind.includes("failed") ? "CircleX" : "CircleDot")}<span><strong>${esc(e.kind)}</strong><small>${esc(e.key || "Workflow")}</small></span>${space}<code>${stamp(e.at)}</code></button>`,
+            `<button data-act="event:${e.seq}" class="event ${s.event ? (s.event === e.seq ? "exact active" : "") : active(e.stage === s.sel)}"><code>#${String(e.seq).padStart(2, "0")}</code>${icon(e.kind.includes("failed") ? "CircleX" : "CircleDot")}<span><strong>${esc(e.kind)}</strong><small>${esc(e.key || "Workflow")}</small></span>${space}<code>${stamp(e.at)}</code></button>`,
         )
         .join("") +
       "</div>";
@@ -400,6 +613,12 @@ export function mountApp(
       return reader(b, ...docFor());
     if (s.tab === "Events") {
       b.innerHTML =
+        (s.event
+          ? field(
+              "Event #" + s.event,
+              destination(runPath() + "#event-" + s.event, "View event"),
+            )
+          : "") +
         label("Stage events") +
         stageEvents() +
         btn("view:Timeline", "Full timeline", "List", "border wide");
@@ -414,6 +633,15 @@ export function mountApp(
         ? btn("failed", "Inspect failed activity", "CircleAlert", "border wide")
         : "") +
       field("Status", pill(n.status)) +
+      (n.activity
+        ? field(
+            "Activity",
+            destination(
+              runPath() + "/logs?activity=" + encodeURIComponent(n.activity),
+              "Attempts & output",
+            ),
+          )
+        : "") +
       (n.time ? field("Duration", sec(n.time)) : "") +
       field("Started", mono(stamp(g.events[n.first - 1].at) + " UTC")) +
       field(
@@ -442,20 +670,34 @@ export function mountApp(
               )
             : "")
         : "") +
-      (n.children
+      (n.group && n.group.count > n.children.length
+        ? btn(
+            "family",
+            "Find children in run history",
+            "GitFork",
+            "border wide",
+          )
+        : "") +
+      (n.children?.length
         ? label("Parallel runs · " + n.children.length) +
           n.children
             .map((child, i) =>
               row(
                 "child:" + i,
                 stateIcon(cap(child.status)),
-                child.name,
-                sec(child.time) + " · " + child.status,
-                "rel Completed",
+                child.itemKey || child.name,
+                child.ref.slice(-8) + " · " + child.status,
+                "rel " + child.status,
                 icon("ChevronRight", 14),
               ),
             )
             .join("")
+        : "") +
+      (s.event
+        ? field(
+            "Event #" + s.event,
+            destination(runPath() + "#event-" + s.event, "View event"),
+          )
         : "") +
       label("Stage events") +
       stageEvents() +
@@ -463,14 +705,16 @@ export function mountApp(
   }
   function stageEvents() {
     return g.events
-      .filter((e) => e.seq >= n.first && e.seq <= n.last)
+      .filter((e) => e.stage === s.sel)
       .map((e) =>
         row(
           "event:" + e.seq,
           e.kind.includes("failed") ? "CircleX" : "CircleDot",
           e.kind,
           "#" + e.seq + " · " + stamp(e.at) + " UTC",
-          "rel " + (e.kind.includes("failed") ? "Failed" : ""),
+          "rel " +
+            active(e.seq === s.event) +
+            (e.kind.includes("failed") ? "Failed" : ""),
         ),
       )
       .join("");
@@ -534,20 +778,24 @@ export function mountApp(
     playing = 0;
     replayCam = viewPos;
     const tick = () => {
-      if (playing >= graph.nodes.length) {
+      if (playing >= g.nodes.length) {
         halt();
         toast("Replay finished");
         return;
       }
-      const v = graph.nodes[playing];
+      const v = graph.nodes.find((item) => item.idx === playing);
       for (const item of graph.nodes)
-        patch(item.idx <= playing ? item : { ...item, status: "Pending" });
+        patch(
+          (item.owner ?? item.idx) <= playing
+            ? item
+            : { ...item, status: "Pending" },
+        );
       $("selected").textContent =
         '.card[data-id="' +
         v.idx +
         '"]{outline:2px solid var(--accent);box-shadow:0 0 0 6px var(--tint)}';
       $("head").querySelector("[data-act=replay]").innerHTML =
-        icon("Pause") + " Stop " + (playing + 1) + "/" + graph.nodes.length;
+        icon("Pause") + " Stop " + (playing + 1) + "/" + g.nodes.length;
       if (replayCam.zoom < 0.6)
         pos({
           zoom: 0.85,
@@ -578,8 +826,27 @@ export function mountApp(
     if (a === "bigdoc")
       return bigread(doc.name, doc.value, doc.type, doc.initial);
     if (a === "copydoc") return copy(doc.display);
+    if (a === "permalink") return copy(api + "prototype" + hash(s));
+    if (a === "lookup" && query.trim()) {
+      if (compact) navHide = true;
+      return openRef(query.trim());
+    }
+    if (a === "parent")
+      return openRef(
+        g.parent,
+        g.parentKey
+          ? { sel: JSON.stringify(["children", g.parentKey]), view: "Graph" }
+          : {},
+      );
+    if (a === "root") return openRef(g.root);
+    if (a === "older" || a === "newer") {
+      if (a === "older") cursors.push(nextPage);
+      else cursors.pop();
+      $("runs").scrollTop = 0;
+      return refresh(true);
+    }
     if (a === "copyid") return copy(n.id);
-    if (a === "copyrun") return copy(g.source);
+    if (a === "copyrun") return copy(g?.source || s.ref);
     if (a === "close") return dismiss();
     if (a === "expand") {
       dialog(n.name, "<div id=expanded></div>", "expanded");
@@ -611,22 +878,14 @@ export function mountApp(
               .join("")
           : row("datasets", "Boxes", title(g)),
       );
-    if (a === "datasets")
-      return dialog(
-        "Choose run",
-        sets
-          .map((d) =>
-            row(
-              "data:" + d.idx,
-              stateIcon(d.status),
-              d.name,
-              d.status + " · " + stamp(d.start) + " UTC",
-              "",
-              d === g ? icon("Check") : "",
-            ),
-          )
-          .join(""),
-      );
+    if (a === "datasets") {
+      navHide = false;
+      if (compact) insHide = true;
+      panels();
+      $("find").focus();
+      $("find").select();
+      return;
+    }
     if (a === "about")
       return dialog(
         "Backend connection",
@@ -635,9 +894,9 @@ export function mountApp(
           " · " +
           esc(location.host) +
           "</p><p>Refresh every two seconds, paused during dialogs and replay. " +
-          "Explorer root runs from the latest 50 runs · Selected run ID" +
+          "Run history · 50 per page · Selected run ID" +
           "</p>" +
-          mono(g.source) +
+          mono(g?.source || s.ref) +
           btn("copyrun", "Copy identifier", "Copy", "border wide") +
           "</div>",
       );
@@ -656,7 +915,10 @@ export function mountApp(
     if (a === "filter")
       return dialog(
         "Filter run history",
-        ["All", ...new Set(sets.map((d) => d.status))]
+        (statuses.length
+          ? statuses.map((t) => cap(t.replaceAll("_", " ")))
+          : ["All", ...new Set(sets.map((d) => d.status))]
+        )
           .map((t) =>
             row(
               "filterby:" + t,
@@ -669,9 +931,22 @@ export function mountApp(
           )
           .join(""),
       );
+    if (a === "family") {
+      query = g.ref;
+      filter = "All";
+      cursors = [];
+      navHide = false;
+      if (compact) insHide = true;
+      panels();
+      sidebar();
+      return refresh(true);
+    }
     if (a === "filterby" || a === "clearfilter") {
       filter = v || "All";
-      return sidebar();
+      cursors = [];
+      sidebar();
+      $("runs").scrollTop = 0;
+      return refresh(true);
     }
     if (a === "left") {
       navHide = !navHide;
@@ -687,11 +962,11 @@ export function mountApp(
     }
     if (a === "back" || a === "next") {
       storeCamera();
-      return history.go(a === "back" ? -1 : 1);
+      return navigation.go(a === "back" ? -1 : 1);
     }
     if (a === "data") {
-      if (filter !== "All" && filter !== sets[idx].status) filter = "All";
-      go(base(idx), true);
+      dismiss();
+      openRef(sets[idx].ref);
       if (compact) {
         navHide = true;
         panels();
@@ -739,23 +1014,19 @@ export function mountApp(
     }
     if (a === "child") {
       dismiss();
-      const child = n.children[idx];
-      return dialog(
-        child.name,
-        "<div class=about>" +
-          field("Child status", pill(cap(child.status))) +
-          field("Duration", sec(child.time)) +
-          label("Run ID") +
-          mono(child.id) +
-          btn("event:" + n.first, "Fan-out event", "List", "border wide") +
-          "</div>",
-      );
+      return openRef(n.children[idx].ref);
     }
     if (a === "event") {
       dismiss();
-      const ev = g.events[idx - 1];
+      const ev = g.events.find((e) => e.seq === idx);
       insHide = false;
-      go({ ...s, sel: ev.stage, tab: "Events", view: "Timeline" });
+      go({
+        ...s,
+        sel: ev.stage,
+        event: ev.seq,
+        tab: "Events",
+        view: "Timeline",
+      });
       $("content")
         .querySelector('[data-act="event:' + idx + '"]')
         ?.scrollIntoView({ block: "center" });
@@ -786,7 +1057,7 @@ export function mountApp(
   keyTarget.addEventListener(
     "keydown",
     (e) => {
-      if (!s) return;
+      if (!s || !g) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         unexpand();
@@ -813,7 +1084,7 @@ export function mountApp(
       }
       if (["ArrowDown", "ArrowUp"].includes(e.key) && canvas) {
         e.preventDefault();
-        const ns = graph.nodes;
+        const ns = g.nodes;
         pick(
           ns[
             (ns.findIndex((v) => v.idx === s.sel) +
@@ -845,45 +1116,68 @@ export function mountApp(
       b.classList.toggle("stale", message !== "Live");
     } else $("foot").textContent = message;
   }
-  async function refresh() {
+  async function refresh(force = false, restore = null, push = false) {
+    clearTimeout(timer);
+    const token = ++generation;
     try {
       if (clock || modal.open) {
-        if (s) status("Paused");
+        status("Paused");
         return;
       }
-      const result = await load(revision);
-      if (signal.aborted) return;
+      const url = pending || workspace.getHash();
+      const ref = paramsOf(url).get("ref");
+      const result = await load(
+        force ? null : revision,
+        ref,
+        cursors.at(-1),
+        filter,
+      );
+      if (signal.aborted || token !== generation) return;
       if (clock || modal.open) {
-        if (s) status("Paused");
+        status("Paused");
         return;
       }
       if (!result?.data) {
-        if (connection !== "Live") status("Live");
+        status("Live");
         return;
       }
-      if (!result.data.length) {
-        status("No data · retrying");
+      if (url !== (pending || workspace.getHash())) {
+        revision = null;
         return;
       }
-      const previous = g,
-        scroll = $("content").scrollTop,
-        body = $("body")?.scrollTop;
+      const before = snapshot();
+      nextPage = result.next;
+      evals = result.evals;
+      statuses = result.statuses || [];
       ingest(result.data);
-      const next = decode();
-      if (!s) go(next, true);
-      else if (sets[next.i].revision === previous.revision) {
+      const target = pending || workspace.getHash();
+      const next = resolve(target, sets, base);
+      const same = g && g.ref === next.ref;
+      if (
+        !force &&
+        same &&
+        !next.error &&
+        sets[next.i].revision === g.revision &&
+        sets[next.i].children.map((c) => c.ref + c.revision).join() ===
+          g.children.map((c) => c.ref + c.revision).join() &&
+        next.tab === s.tab
+      ) {
         s = next;
-        g = sets[next.i];
+        g = sets[s.i];
         n = g.nodes[s.sel];
         sidebar();
       } else {
-        const same = sets[next.i].ref === previous.ref;
-        go(next, true, {
-          cam: same ? viewPos : null,
-          scroll: same ? scroll : 0,
-        });
-        if (same) $("body").scrollTop = body || 0;
-        storeCamera();
+        pending = target;
+        go(
+          next,
+          true,
+          push
+            ? null
+            : restore ||
+                (same
+                  ? before
+                  : { ...before, view: null, cam: null, scroll: 0, body: 0 }),
+        );
       }
       revision = result.revision;
       status("Live");
@@ -891,12 +1185,17 @@ export function mountApp(
       console.error(error);
       status(s ? "Stale · retrying" : "Offline · retrying");
     } finally {
-      if (!signal.aborted) timer = setTimeout(refresh, 2000);
+      if (!signal.aborted && token === generation)
+        timer = setTimeout(
+          () => (pending ? refresh(true, restore, push) : refresh()),
+          2000,
+        );
     }
   }
   status(connection);
-  refresh();
+  refresh(true, navigation.value);
   return () => {
+    navigation.flush();
     clearTimeout(timer);
     clearTimeout(toast.timer);
     clearInterval(clock);

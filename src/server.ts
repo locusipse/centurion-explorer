@@ -284,8 +284,14 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
     if (!policyPath && process.env.EXPLORER_PROTOTYPE === "1" && req.method === "GET") {
       if (url.pathname === "/prototype/data") {
         const {liveRuns} = await import("./prototype.js");
-        const result = await liveRuns(local, url.searchParams.get("version"));
-        res.writeHead(200, {"Content-Type":"application/json"}).end(JSON.stringify(result));
+        const status = url.searchParams.get("status") || "all";
+        if (!statuses.includes(status)) {
+          res.writeHead(400).end();
+          return;
+        }
+        const result = await liveRuns(local, url.searchParams, status);
+        res.setHeader("Cache-Control", "no-store");
+        res.writeHead(200, {"Content-Type":"application/json"}).end(JSON.stringify({...result, evals: !!evalRunner, statuses}));
         return;
       }
       if (url.pathname === "/prototype" || url.pathname === "/prototype.js") {

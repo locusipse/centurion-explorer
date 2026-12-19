@@ -1,72 +1,272 @@
-import { query, messages, type Run, type RunPage } from "./engine.js";
+import { createHash } from "node:crypto";
+import {
+  type Detail,
+  EngineError,
+  query,
+  messages,
+  type Run,
+  type RunPage,
+} from "./engine.js";
 import { catalog, type BundleSource } from "./bundles.js";
-import { recordStage, layoutStages, type Stage, type StageEvent } from "./stages.js";
+import {
+  recordStage,
+  layoutStages,
+  type Stage,
+  type StageEvent,
+} from "./stages.js";
 
 type Source = { socket: string; scope: string };
-type Call = { capability: string; capture: string; input?: Record<string, unknown> };
+type Call = {
+  capability: string;
+  capture: string;
+  input?: Record<string, unknown>;
+};
 const cache = new Map<string, Awaited<ReturnType<typeof project>>>();
 
-async function project({socket, scope}: Source, run: Run, bundle: {name:string;version:unknown}|undefined) {
+async function project(
+  { socket, scope }: Source,
+  run: Run,
+  bundle: { name: string; version: unknown } | undefined,
+) {
   const stages = new Map<string, Stage>();
   const events = [];
-  let title=bundle?.name || run.definition_id;
+  let parentKey, itemKey;
+  let title = bundle?.name || run.definition_id;
   const signal = AbortSignal.timeout(8000);
-  for await (const msg of messages(socket, scope, "run.follow",
-    { run_id:run.id, after_sequence:0, until_settled:true }, signal)) {
+  for await (const msg of messages(
+    socket,
+    scope,
+    "run.follow",
+    { run_id: run.id, after_sequence: 0, until_settled: true },
+    signal,
+  )) {
     if (msg.type === "end") break;
     if (msg.type !== "event") continue;
-    const e = msg.data as StageEvent & {created_at:string};
-    const wf=e.payload?.workflow as {name?:string}|undefined;
-    if(e.type==="workflow.started" && wf?.name) title=wf.name;
-    recordStage(stages,e);
-    events.push({seq:e.sequence,kind:e.type,key:e.command_key,at:Date.parse(e.created_at)});
+    const e = msg.data as StageEvent & { created_at: string };
+    const wf = e.payload?.workflow as { name?: string } | undefined;
+    if (e.type === "workflow.started" && wf?.name) title = wf.name;
+    if (e.type === "workflow.started" && run.parent_run_id) {
+      parentKey = e.payload?.command_key;
+      itemKey = e.payload?.item_key;
+    }
+    const stageId = recordStage(stages, e);
+    events.push({
+      stageId,
+      seq: e.sequence,
+      kind: e.type,
+      key: e.command_key,
+      at: Date.parse(e.created_at),
+    });
     if (e.sequence >= run.last_event_sequence) break;
   }
-  if (!stages.size || events.length !== run.last_event_sequence) throw Error("Incomplete history");
-  const lua = bundle ? (await query<BundleSource>(socket,scope,"bundle.get",
-    {name:bundle.name,version:bundle.version})).source : "";
+  if (!stages.size || events.length !== run.last_event_sequence)
+    throw Error("Incomplete history");
+  const lua = bundle
+    ? (
+        await query<BundleSource>(socket, scope, "bundle.get", {
+          name: bundle.name,
+          version: bundle.version,
+        })
+      ).source
+    : "";
   const edges = [];
   const nodes = [];
-  for (const {stage:t,position,parents} of layoutStages([...stages.values()])) {
-    for (const from of parents) edges.push({from,to:t.id});
-    const first=t.first.sequence, last=t.last.sequence;
+  for (const { stage: t, position, parents } of layoutStages([
+    ...stages.values(),
+  ])) {
+    for (const from of parents) edges.push({ from, to: t.id });
+    const first = t.first.sequence,
+      last = t.last.sequence;
     let input;
     if (t.activity) {
-      const {calls} = await query<{calls:Call[]}>(socket,scope,"run.effects",
-        {run_id:run.id,activity_id:t.activity});
-      const data = calls.find(c=>c.capture==="full" && c.capability==="agent.run")?.input;
-      if (data && typeof data.prompt==="string") {
-        const {prompt,vendor,model,effort}=data;
-        input={prompt,vendor,model,effort};
+      const { calls } = await query<{ calls: Call[] }>(
+        socket,
+        scope,
+        "run.effects",
+        { run_id: run.id, activity_id: t.activity },
+      );
+      const data = calls.find(
+        (c) => c.capture === "full" && c.capability === "agent.run",
+      )?.input;
+      if (data && typeof data.prompt === "string") {
+        const { prompt, vendor, model, effort } = data;
+        input = { prompt, vendor, model, effort };
       }
-    } else if (t.id==="workflow.started" && run.input!=null) {
-      input={prompt:typeof run.input==="string"?run.input:JSON.stringify(run.input,null,2)};
+    } else if (t.id === "workflow.started" && run.input != null) {
+      input = {
+        prompt:
+          typeof run.input === "string"
+            ? run.input
+            : JSON.stringify(run.input, null, 2),
+      };
     }
-    const failure=t.last.payload?.error as {code?:string;message?:string}|undefined;
-    const error=failure && typeof failure.message==="string" ? {code:failure.code,message:failure.message}:undefined;
-    const group=t.kind==="children" ? {count:t.first.payload?.item_count,completed:t.last.payload?.succeeded,failed:t.last.payload?.failed}:undefined;
-    nodes.push({error,group,id:t.id,kind:t.kind,name:t.name,label:t.name,status:t.status,first,last,
-      x:position.x,y:position.y,time:events[last-1].at-events[first-1].at,input});
+    const failure = t.last.payload?.error as
+      { code?: string; message?: string } | undefined;
+    const error =
+      failure && typeof failure.message === "string"
+        ? { code: failure.code, message: failure.message }
+        : undefined;
+    const group =
+      t.kind === "children"
+        ? {
+            count: t.first.payload?.item_count,
+            completed: t.last.payload?.succeeded,
+            failed: t.last.payload?.failed,
+          }
+        : undefined;
+    nodes.push({
+      activity: t.activity,
+      error,
+      group,
+      id: t.id,
+      kind: t.kind,
+      name: t.name,
+      label: t.name,
+      status: t.status,
+      first,
+      last,
+      x: position.x,
+      y: position.y,
+      time: events[last - 1].at - events[first - 1].at,
+      input,
+    });
   }
-  return {source:run.id,title,product:"Explorer",
-    status:run.status[0].toUpperCase()+run.status.slice(1).replaceAll("_"," "),events,nodes,edges,lua,
-    initial:(nodes.find(n=>n.input?.model)??nodes[0]).id};
+  return {
+    source: run.id,
+    parent: run.parent_run_id,
+    root: run.root_run_id,
+    parentKey,
+    itemKey,
+    version: bundle?.version,
+    bundle: bundle?.name,
+    title,
+    product: "Explorer",
+    status:
+      run.status[0].toUpperCase() + run.status.slice(1).replaceAll("_", " "),
+    events,
+    nodes,
+    edges,
+    lua,
+    initial: (
+      nodes.find((n) => n.kind === "activity" && n.status === "Failed") ??
+      nodes.find((n) => n.input?.model) ??
+      nodes[0]
+    ).id,
+  };
 }
 
-export async function liveRuns(src:Source, version:string|null) {
-  const {socket,scope}=src;
-  const {runs}=await query<RunPage>(socket,scope,"run.list",{status:"all",limit:50});
-  const roots=runs.filter(r=>!r.parent_run_id && r.last_event_sequence>0);
-  const keys=roots.map(r=>[r.id,r.last_event_sequence,r.status,r.updated_at].join("/"));
-  const revision=keys.join(",");
-  if (revision===version) return {revision};
-  const bundles=await catalog(socket,scope);
-  for (const key of cache.keys()) if (!keys.includes(key)) cache.delete(key);
-  const data=[];
-  for (const [i,r] of roots.entries()) {
-    const item=cache.get(keys[i])??await project(src,r,bundles?.find(b=>b.definition_id===r.definition_id));
-    if (["completed","failed","cancelled"].includes(r.status)) cache.set(keys[i],item);
-    data.push({...item,revision:keys[i]});
+// Keep the requested run available independently of the discovery page.
+export async function liveRuns(
+  src: Source,
+  params: URLSearchParams,
+  status: string,
+) {
+  const { socket, scope } = src;
+  const after = params.get("after"),
+    ref = params.get("ref");
+  const { runs, next } = await query<RunPage>(socket, scope, "run.list", {
+    status,
+    limit: 50,
+    ...(after ? { after } : {}),
+  });
+  const size = runs.length;
+  if (ref && !runs.some((r) => r.id === ref)) {
+    try {
+      const { run } = await query<Detail>(socket, scope, "run.get", {
+        run_id: ref,
+      });
+      if (run.id === ref) runs.push(run);
+    } catch (error) {
+      if (!(error instanceof EngineError && error.code === "not_found"))
+        throw error;
+    }
   }
-  return {revision,data};
+  const keyFor = (r: Run) =>
+    [socket, scope, r.id, r.last_event_sequence, r.status, r.updated_at].join(
+      "/",
+    );
+  const keys = runs.map(keyFor);
+  const revision = createHash("sha256")
+    .update(JSON.stringify([keys, size, next]))
+    .digest("hex");
+  if (revision === params.get("version")) return { revision };
+  const bundles = await catalog(socket, scope);
+  let retry = false;
+  async function entry(r: Run, i: number, key: string) {
+    const bundle = bundles?.find((b) => b.definition_id === r.definition_id);
+    try {
+      if (!r.last_event_sequence) throw Error("Pending history");
+      const item = cache.get(key) ?? (await project(src, r, bundle));
+      if (["completed", "failed", "cancelled"].includes(r.status))
+        cache.set(key, item);
+      if (cache.size > 150) cache.delete(cache.keys().next().value!);
+      return {
+        ...item,
+        revision: key.slice(socket.length + scope.length + 2),
+        pinned: i >= size,
+      };
+    } catch {
+      retry = true;
+      return {
+        source: r.id,
+        parent: r.parent_run_id,
+        title: bundle?.name || r.definition_id,
+        status:
+          r.status.charAt(0).toUpperCase() +
+          r.status.slice(1).replaceAll("_", " "),
+        unavailable: true,
+        start: Date.parse(r.created_at),
+        events: [],
+        nodes: [],
+        pinned: i >= size,
+      };
+    }
+  }
+  const data = [];
+  for (const [i, r] of runs.entries()) data.push(await entry(r, i, keys[i]));
+  // Filters and cursors scope discovery only. Fetch missing direct children
+  // without recursively expanding descendants or listing them as search hits.
+  if (status !== "all" || after || next) {
+    const missing = new Map<string, number>();
+    for (const d of data) {
+      const count = d.nodes.reduce(
+        (sum, n) => sum + Number(n.group?.count || 0),
+        0,
+      );
+      const remaining =
+        count - runs.filter((r) => r.parent_run_id === d.source).length;
+      if (remaining > 0) missing.set(d.source, remaining);
+    }
+    const seen = new Set(runs.map((r) => r.id));
+    let cursor: string | null = null;
+    while (missing.size) {
+      const page: RunPage = await query<RunPage>(socket, scope, "run.list", {
+        status: "all",
+        limit: 50,
+        ...(cursor ? { after: cursor } : {}),
+      });
+      for (const child of page.runs) {
+        const parent = child.parent_run_id;
+        if (!parent || !missing.has(parent) || seen.has(child.id)) continue;
+        seen.add(child.id);
+        data.push(await entry(child, size, keyFor(child)));
+        if (!["completed", "failed", "cancelled"].includes(child.status))
+          retry = true;
+        const left = missing.get(parent)! - 1;
+        if (left) missing.set(parent, left);
+        else missing.delete(parent);
+      }
+      if (!page.next || page.next === cursor) break;
+      cursor = page.next;
+    }
+    if (
+      runs.some(
+        (r) =>
+          missing.has(r.id) &&
+          !["completed", "failed", "cancelled"].includes(r.status),
+      )
+    )
+      retry = true;
+  }
+  return { revision: retry ? null : revision, data, next };
 }
