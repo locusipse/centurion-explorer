@@ -45,4 +45,28 @@ export const styles = `
 .insbody .snippet{white-space:pre-wrap;overflow-wrap:anywhere}
 .payload .filename{font-size:11.5px}
 .payload .document.Text pre{white-space:pre-wrap}
+#freshness:not(:empty),.waiting{display:flex;align-items:center;gap:6px;color:#865017;background:#fff6e3;padding:7px 9px;border-radius:6px;font-size:12px;margin:7px 0;overflow-wrap:anywhere}
+.explorer .timeline{padding-top:0}
+.eventbar{position:sticky;top:0;z-index:2;background:white;padding:12px 0 4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line)}
+.eventbar input{min-width:110px;flex:1;padding:7px 10px;border:1px solid var(--line);font-size:12px;border-radius:7px}
+.eventbar .border{font-size:12px;padding:7px 9px}
+.eventbar .active{background:var(--tint);color:var(--accent)}
+.eventcount{display:flex;flex-wrap:wrap;align-items:center;width:100%;color:var(--dim);font-size:12px}
+#eventPages{display:inline-flex;align-items:center;gap:5px}
+.event.failed-event>svg{color:#af392c}
+.event{scroll-margin-top:112px}
+.empty-events{margin:18px;color:var(--dim)}
+.insbody.event-detail{display:flex;flex-direction:column;padding:0}
+.event-meta{padding:14px 15px;overflow-wrap:anywhere;flex:none}
+.event-meta .field{flex-wrap:wrap;gap:5px;padding:6px 0;margin-bottom:8px}
+.event-meta .field>div{max-width:100%}
+.event-meta code{font-size:11px}
+.event-meta .destination{margin-top:6px}
+#eventRecord{border-top:1px solid var(--line);flex:1;min-height:155px}
+#eventRecord:not(.reader){padding:15px;color:var(--dim)}
+#eventRecord .readbar{padding:8px 14px}
+#eventRecord .document{padding:12px}
+#eventRecord pre{width:100%}
+#eventRecord pre code{white-space:pre-wrap;overflow-wrap:anywhere}
+#eventRecord pre aside{display:none}
 `;

@@ -21,3 +21,11 @@ Select an activity for its duration, latest event, captured calls and failure de
 The default selection prefers the last attempt with calls and its last agent call, then the last call. Use the selectors to switch records. Input and Output offer a readable projection where available and the complete captured JSON. Open a call failure from Details. Copy uses the displayed representation. Permalinks include attempt and call IDs and the chosen format.
 
 The prototype-only activity endpoint reads call records on demand. It sends payload fields only for full capture. Retention, recording limits and metadata-only capture are reported separately. A terminal activity with no matching records shows the available events. Use activity logs for process streams, artifacts and recording playback.
+
+## Timeline and live updates
+
+Filter the selected run by event name, command key, attempt ID, time or exact sequence (for example `#8`). Stage limits results to the current stage. Earlier and Later page through 100 matches at a time. The arrow keys move between matching events. Next failure wraps to the first failure and Latest jumps to the newest record. A direct jump clears a filter that would hide the destination.
+
+The event inspector opens the exact sequence using the existing history stream. Payload and Event show the recorded payload and complete record respectively. Use Inspect attempt when the event names an activity attempt. The viewer keeps payload contents out of the URL and session storage.
+
+A selected active run listens for new sequences. Snapshot polling also checks the connection and refreshes the run list every two seconds. The viewer keeps the current event selected and counts new records. An expanded document remains readable while changes are pending. Stage walkthrough advances at a fixed 1.4 seconds per stage and groups parallel children together. The timeline shows recorded timestamps in UTC.

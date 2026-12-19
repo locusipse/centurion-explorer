@@ -292,3 +292,171 @@ test("late responses cannot replace a different stage's inspector", async (t) =>
   assert.equal(q(".Text").textContent, "current stage");
   close();
 });
+
+import {
+  matching,
+  nextFailure,
+  readEvent,
+  watchRun,
+  waitingMessage,
+} from "./timeline.js";
+test("event filters respect exact sequences, failure order and stage scope", () => {
+  const events = [
+    { seq: 1, kind: "activity.scheduled", stage: 0, at: 0 },
+    { seq: 10, kind: "activity.failed", stage: 1, at: 1, key: "Build" },
+    { seq: 11, kind: "workflow.failed", stage: 2, at: 2 },
+  ];
+  assert.deepEqual(matching(events, "#01"), [events[0]]);
+  assert.deepEqual(matching(events, "build"), [events[1]]);
+  assert.deepEqual(matching(events, "failed", 2), [events[2]]);
+  assert.equal(nextFailure(events).seq, 10);
+  assert.equal(nextFailure(events, 10).seq, 11);
+  assert.equal(nextFailure(events, 11).seq, 10);
+  assert.equal(
+    waitingMessage({
+      status: "Completed",
+      nodes: [{ name: "work", status: "Scheduled" }],
+    }),
+    "",
+  );
+});
+class FakeStream {
+  static all = [];
+  constructor(url) {
+    this.url = url;
+    FakeStream.all.push(this);
+  }
+  addEventListener(name, fn) {
+    this[name] = fn;
+  }
+  close() {
+    this.closed = true;
+  }
+}
+test("event detail rejects a mismatched record and ignores late data", () => {
+  let received = 0,
+    failed = 0;
+  const stop = readEvent(
+    "/events",
+    { seq: 8, kind: "activity.failed" },
+    () => received++,
+    () => failed++,
+    FakeStream,
+  );
+  const source = FakeStream.all.at(-1);
+  assert.equal(source.url, "/events?after=7");
+  source.onmessage({
+    data: JSON.stringify({ sequence: 9, type: "activity.failed" }),
+  });
+  assert(source.closed);
+  assert.equal(failed, 1);
+  stop();
+  source.onmessage({
+    data: JSON.stringify({ sequence: 8, type: "activity.failed" }),
+  });
+  assert.equal(received, 0);
+});
+test("a reconnect snapshot wakes the run once and duplicate sequences are ignored", () => {
+  let updates = 0;
+  const stop = watchRun("/events", 4, () => updates++, FakeStream);
+  const stream = FakeStream.all.at(-1);
+  stream.snapshot({ data: "6" });
+  stream.onmessage({ lastEventId: "5" });
+  stream.onmessage({ lastEventId: "6" });
+  assert.equal(updates, 1);
+  stream.onmessage({ lastEventId: "7" });
+  assert.equal(updates, 2);
+  stop();
+  stream.onmessage({ lastEventId: "8" });
+  assert.equal(updates, 2);
+  assert(stream.closed);
+});
+test("the timeline opens a payload, preserves its format and handles missing records", async (t) => {
+  const { mount, w, q, click, until } = viewer(
+    t,
+    "#ref=a&view=Timeline",
+    () => ({ data: [run("a")] }),
+  );
+  w.EventSource = FakeStream;
+  const close = mount();
+  await until(() => q("#eventQuery"));
+  q("#eventQuery").value = "#2";
+  q("#eventQuery").dispatchEvent(new w.Event("input"));
+  assert.equal(q(".event").dataset.act, "event:2");
+  click("event:2");
+  FakeStream.all.at(-1).onmessage({
+    data: JSON.stringify({
+      sequence: 2,
+      type: "activity.failed",
+      payload: false,
+    }),
+  });
+  assert.equal(q("#eventRecord code").textContent, "false");
+  click("format:Event");
+  assert.match(w.location.hash, /format=Event/);
+  click("nextFailure");
+  assert.match(w.location.hash, /event=1/);
+  assert.equal(q("#eventQuery").value, "");
+  FakeStream.all.at(-1).unavailable();
+  assert(q("[data-act=retryEvent]"));
+  click("back");
+  await until(() => q("#eventQuery")?.value === "#2");
+  assert.match(w.location.hash, /event=2/);
+  close();
+});
+test("stage walkthrough can start and stop without losing the viewport", async (t) => {
+  const { mount, q, click, until } = viewer(t, "#ref=a", () => ({
+    data: [run("a")],
+  }));
+  const close = mount();
+  await until(() => q(".card"));
+  click("plus");
+  const before = q("#pct").textContent;
+  click("replay");
+  assert.match(q("[data-act=replay]").textContent, /Stop/);
+  click("replay");
+  assert.equal(q("#pct").textContent, before);
+  close();
+});
+test("long timelines open the exact page and cross page boundaries", async (t) => {
+  const d = run("a");
+  d.events = Array.from({ length: 205 }, (_, i) => ({
+    seq: i + 1,
+    stageId: "second",
+    kind: "activity.progress",
+    at: i,
+  }));
+  const { mount, q, click, until } = viewer(t, "#ref=a&event=201", () => ({
+    data: [d],
+  }));
+  const close = mount();
+  await until(() => q(".exact"));
+  assert.equal(q(".exact").dataset.act, "event:201");
+  assert.equal(q("#eventRows").children.length, 5);
+  click("previousEvent");
+  assert.equal(q(".exact").dataset.act, "event:200");
+  assert.equal(q("#eventRows").children.length, 100);
+  click("latestEvent");
+  assert.equal(q(".exact").dataset.act, "event:205");
+  close();
+});
+
+test("run-wide events do not inherit an adjacent stage, even on legacy links", async (t) => {
+  const d = run("example");
+  d.events.push({ seq: 3, kind: "workflow.running", at: 3 });
+  const { q, w, mount, click, until } = viewer(
+    t,
+    "#ref=example&event=3&sel=second",
+    () => ({ data: [d] }),
+  );
+  const close = mount();
+  await until(() => q(".exact"));
+  assert.equal(q(".object h2").textContent, "workflow.running");
+  assert.equal(q(".stage.active"), null);
+  assert.doesNotMatch(w.location.hash, /sel=/);
+  click("scopeEvents");
+  assert.equal(q("#eventRows").children.length, 1);
+  click("pick:1");
+  assert.equal(q("#eventRows").children.length, 2);
+  close();
+});

@@ -24,7 +24,10 @@ export function resolve(hash, sets, base) {
   }
   if (p.has("event")) {
     const event = d.events.find((e) => String(e.seq) === p.get("event"));
-    if (!event || (p.has("sel") && event.stage !== state.sel))
+    if (
+      !event ||
+      (p.has("sel") && event.stage >= 0 && event.stage !== state.sel)
+    )
       return { ref, error: "Event unavailable" };
     state.event = event.seq;
     if (event.attempt) state.attempt = event.attempt;
@@ -41,6 +44,12 @@ export function resolve(hash, sets, base) {
     )
   )
     state.tab = tab;
+  if (
+    state.event &&
+    state.tab === "Events" &&
+    ["Payload", "Event"].includes(p.get("format"))
+  )
+    state.format = p.get("format");
   if (d.nodes[state.sel]?.activity) {
     if (p.has("attempt")) state.attempt = p.get("attempt");
     if (p.has("call")) state.call = p.get("call");

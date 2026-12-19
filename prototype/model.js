@@ -23,11 +23,9 @@ export function createModel() {
       g.start = g.events[0].at;
       g.elapsed = g.events.at(-1).at - g.start;
       for (const e of g.events) {
-        const stage =
-          g.byId.get(e.stageId) ??
-          g.nodes.find((n) => e.seq >= n.first && e.seq <= n.last);
-        e.stage =
-          stage?.idx ?? g.nodes.findLast((n) => n.first < e.seq)?.idx ?? 0;
+        // Workflow status changes between activities have no owning stage.
+        // Never infer ownership from an overlapping execution interval.
+        e.stage = g.byId.get(e.stageId)?.idx ?? -1;
       }
     }
     for (const d of sets) {

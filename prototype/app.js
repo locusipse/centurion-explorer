@@ -1,3 +1,10 @@
+import {
+  timelineView,
+  readEvent,
+  waitingMessage,
+  terminal,
+  watchRun,
+} from "./timeline.js";
 import { createActivityInspector } from "./activity.js";
 import { styles } from "./navigation.js";
 import { resolve, paramsOf, route as makeRoute } from "./routes.js";
@@ -31,13 +38,9 @@ import {
 } from "@locusipse/ui-framework";
 const kindIcon = (n) =>
   ({
-    workflow:
-      n.status === "Started"
-        ? "Play"
-        : n.status === "Failed"
-          ? "CircleX"
-          : "CircleCheck",
+    workflow: stateIcon(n.status),
     activity: "SquareTerminal",
+    event: "Activity",
     children: "GitFork",
     service: "Layers",
     "command-line": "SquareTerminal",
@@ -71,6 +74,7 @@ export function mountApp(
     observer,
     viewPos,
     clock,
+    replayCam,
     playing = -1,
     filter = "All",
     compact = host.clientWidth < 920,
@@ -84,6 +88,46 @@ export function mountApp(
     pending = "",
     generation = 0;
   const positions = new Map();
+  const eventsView = timelineView({
+    workspace,
+    current: () => ({ g, s }),
+    select: selectEvent,
+    save: () => navigation.schedule(),
+  });
+  let stopEvent,
+    record,
+    recordKey,
+    lastSync,
+    stopWatch,
+    watched,
+    wake,
+    fetching = false;
+  function syncWatch() {
+    const ref = g && !terminal(g.status) ? g.ref : undefined;
+    if (watched === ref) return;
+    stopWatch?.();
+    clearTimeout(wake);
+    wake = null;
+    watched = ref;
+    if (ref)
+      stopWatch = watchRun(
+        api + runPath() + "/events",
+        g.events.at(-1).seq,
+        () => {
+          if (wake || signal.aborted) return;
+          wake = setTimeout(() => {
+            wake = null;
+            if (!fetching && !pending && !signal.aborted) refresh();
+          }, 120);
+        },
+      );
+  }
+  signal.addEventListener("abort", () => {
+    stopWatch?.();
+    clearTimeout(wake);
+  });
+  signal.addEventListener("abort", () => stopEvent?.());
+
   function snapshot() {
     return {
       filter,
@@ -94,6 +138,7 @@ export function mountApp(
       compact,
       cam: viewPos || positions.get(g?.ref),
       view: s?.view,
+      timeline: eventsView.snapshot(),
       scroll: $("content").scrollTop,
       body: $("body")?.scrollTop,
       article: $("body")?.querySelector("article")?.scrollTop,
@@ -149,7 +194,7 @@ export function mountApp(
     return makeRoute(state.ref || sets[state.i].ref, {
       view,
       tab,
-      sel: sets[state.i].nodes[state.sel].id,
+      ...(state.sel >= 0 ? { sel: sets[state.i].nodes[state.sel].id } : {}),
       ...(event ? { event } : {}),
       ...(state.attempt ? { attempt: state.attempt } : {}),
       ...(state.call != null ? { call: state.call } : {}),
@@ -168,18 +213,25 @@ export function mountApp(
     capture: true,
     signal,
   });
-  function go(next, reset = false, restore = null) {
+  function go(next, reset = false, restore = null, saved = false) {
     halt();
     const old = s,
       changed = !g || g.ref !== sets[next.i]?.ref;
-    if (old && !restore) {
+    if (old && !restore && !saved) {
       storeCamera();
       navigation.flush();
     }
     if (restore?.cam && next.ref) positions.set(next.ref, restore.cam);
     const redraw = reset || changed || old?.view !== next.view || !!restore;
+    if (changed || restore?.timeline) eventsView.restore(restore?.timeline);
+    stopEvent?.();
+    stopEvent = null;
+    if (changed || next.event !== old?.event) {
+      record = recordKey = undefined;
+    }
     s = next;
     g = sets[s.i];
+    syncWatch();
     app.className = "explorer";
     if (s.error) {
       activity.reset();
@@ -198,7 +250,7 @@ export function mountApp(
         btn("datasets", "Browse runs", "History", "border") +
         "</section>";
     } else {
-      n = g.nodes[s.sel];
+      n = inspectedNode();
       if (!tabs().includes(s.tab)) s.tab = "Details";
       top();
       rendering = true;
@@ -227,6 +279,10 @@ export function mountApp(
         if (canvas && old.sel !== s.sel) reveal();
       }
     }
+    if (!restore && g && old?.sel !== s.sel)
+      $("outline")
+        ?.querySelector(".stage.active")
+        ?.scrollIntoView({ block: "nearest" });
     if (restore) {
       $("runs").scrollTop = restore.list || 0;
       if ($("outline")) $("outline").scrollTop = restore.outline || 0;
@@ -235,6 +291,7 @@ export function mountApp(
     pending = "";
     navigation.write(url, !!old && !restore);
     updateArrows();
+    status(connection);
   }
   function updateArrows() {
     for (const [a, delta] of [
@@ -487,7 +544,7 @@ export function mountApp(
       g.events.length +
       " events";
     $("head").innerHTML =
-      `<div class="heading"><h1 title="${esc(heading)}">${esc(heading)}</h1>${pill(g.status)}${space}${s.view === "Graph" ? btn("replay", "Replay", "Play", "border") : ""}</div><div class=subtitle>${esc(sub)}</div><nav class=views>${items.map(([v, i]) => btn("view:" + v, v, i, active(v === s.view))).join("")}${destination(runPath() + "/logs", "Logs")}${destination(runPath() + "/workspace", "Workspace")}</nav>`;
+      `<div id=freshness role=status></div><div class="heading"><h1 title="${esc(heading)}">${esc(heading)}</h1>${pill(g.status)}${space}${s.view === "Graph" ? btn("replay", "Stage walkthrough", "Play", "border", "Step through stages every 1.4 seconds") : ""}</div><div class=subtitle>${esc(sub)}</div>${waitingMessage(g) ? "<div class=waiting role=status>" + icon("Activity", 13) + esc(waitingMessage(g)) + "</div>" : ""}<nav class=views>${items.map(([v, i]) => btn("view:" + v, v, i, active(v === s.view))).join("")}${destination(runPath() + "/logs", "Logs")}${destination(runPath() + "/workspace", "Workspace")}</nav>`;
   }
   function pick(idx, focus = false) {
     if (idx >= g.nodes.length) {
@@ -621,17 +678,104 @@ export function mountApp(
     }
   }
   function timeline() {
-    $("content").innerHTML =
-      "<div class=timeline>" +
-      g.events
-        .map(
-          (e) =>
-            `<button data-act="event:${e.seq}" class="event ${s.event ? (s.event === e.seq ? "exact active" : "") : active(e.stage === s.sel)}"><code>#${String(e.seq).padStart(2, "0")}</code>${icon(e.kind.includes("failed") ? "CircleX" : "CircleDot")}<span><strong>${esc(e.kind)}</strong><small>${esc(e.key || "Workflow")}</small></span>${space}<code>${stamp(e.at)}</code></button>`,
-        )
-        .join("") +
-      "</div>";
+    eventsView.render();
+  }
+  function selectEvent(ev) {
+    if (!ev) return;
+    dismiss();
+    navigation.flush();
+    eventsView.reveal(ev);
+    insHide = false;
+    if (compact) navHide = true;
+    go(
+      {
+        ...s,
+        sel: ev.stage,
+        attempt: ev.attempt,
+        call: undefined,
+        format: undefined,
+        event: ev.seq,
+        tab: "Events",
+        view: "Timeline",
+      },
+      false,
+      null,
+      true,
+    );
+    $("content").querySelector(".exact")?.scrollIntoView({ block: "center" });
+  }
+  function eventInspector(b, restore) {
+    const ev = g.events.find((e) => e.seq === s.event);
+    if (!ev) return;
+    b.classList.add("event-detail");
+    b.innerHTML =
+      "<div class=event-meta>" +
+      (s.sel === -1 ? "" : "<strong>" + esc(ev.kind) + "</strong>") +
+      field(
+        "Event #" + ev.seq,
+        mono(
+          new Date(ev.at).toISOString().replace("T", " ").replace("Z", " UTC"),
+        ),
+      ) +
+      (ev.attempt && n.activity
+        ? btn(
+            "attemptEvent",
+            "Inspect attempt · " + ev.attempt.slice(-8),
+            "ArrowRight",
+            "border wide",
+          )
+        : "") +
+      destination(runPath() + "#event-" + ev.seq, "Open in history") +
+      "</div><div id=eventRecord role=status>Loading event…</div>";
+    const target = $("eventRecord"),
+      key = JSON.stringify([g.ref, ev.seq]);
+    function renderRecord(value) {
+      if (!target.isConnected) return;
+      record = value;
+      recordKey = key;
+      const views = [
+        ...(Object.hasOwn(value, "payload")
+          ? [
+              {
+                name: "Payload",
+                type: "JSON",
+                value: JSON.stringify(value.payload, null, 2),
+              },
+            ]
+          : []),
+        { name: "Event", type: "JSON", value: JSON.stringify(value, null, 2) },
+      ];
+      target.removeAttribute("role");
+      reader(
+        target,
+        "Event #" + ev.seq,
+        value,
+        "JSON",
+        s.format || views[0].name,
+        views,
+      );
+      target.querySelector("article").scrollTop = restore?.article || 0;
+    }
+    if (recordKey === key) return renderRecord(record);
+    stopEvent = readEvent(api + runPath() + "/events", ev, renderRecord, () => {
+      target.innerHTML =
+        "<p>Event data unavailable.</p>" +
+        btn("retryEvent", "Retry", "", "border");
+    });
+  }
+  function inspectedNode() {
+    return s.sel === -1
+      ? {
+          kind: "event",
+          kindLabel: "Run event",
+          label: g.events.find((e) => e.seq === s.event)?.kind,
+          name: "Run event",
+          status: "",
+        }
+      : g.nodes[s.sel];
   }
   function tabs() {
+    if (s.sel === -1) return ["Events"];
     if (n.activity)
       return [
         "Details",
@@ -653,13 +797,8 @@ export function mountApp(
     if (["JSON", "Notes", "Input"].includes(s.tab))
       return reader(b, ...docFor());
     if (s.tab === "Events") {
+      if (s.event) return eventInspector(b, restore);
       b.innerHTML =
-        (s.event
-          ? field(
-              "Event #" + s.event,
-              destination(runPath() + "#event-" + s.event, "View event"),
-            )
-          : "") +
         label("Stage events") +
         stageEvents() +
         btn("view:Timeline", "Full timeline", "List", "border wide");
@@ -812,7 +951,7 @@ export function mountApp(
     const tick = () => {
       if (playing >= g.nodes.length) {
         halt();
-        toast("Replay finished");
+        toast("Walkthrough finished");
         return;
       }
       const v = graph.nodes.find((item) => item.idx === playing);
@@ -940,7 +1079,9 @@ export function mountApp(
           esc(connection) +
           " · " +
           esc(location.host) +
-          "</p><p>Refresh every two seconds, paused during dialogs and replay. " +
+          "</p><p>Last successful poll " +
+          (lastSync ? stamp(lastSync) + " UTC" : "pending") +
+          ". Polling every two seconds. Changes appear after closing a dialog or stopping the walkthrough. " +
           "Run history · 50 per page · Selected run ID" +
           "</p>" +
           mono(g?.source || s.ref) +
@@ -952,7 +1093,7 @@ export function mountApp(
         "Keyboard shortcuts",
         "<div class=about>" +
           field("Search", "⌘ / Ctrl K") +
-          field("Previous or next item", "↑ / ↓") +
+          field("Previous or next stage or event", "↑ / ↓") +
           field("Fit graph", "F") +
           field("Toggle inspector", "I") +
           field("Close", "Esc") +
@@ -1063,25 +1204,17 @@ export function mountApp(
       dismiss();
       return openRef(n.children[idx].ref);
     }
-    if (a === "event") {
-      dismiss();
-      const ev = g.events.find((e) => e.seq === idx);
-      insHide = false;
-      go({
+    if (a === "event") return selectEvent(g.events.find((e) => e.seq === idx));
+    if (a === "retryEvent") return inspector();
+    if (a === "attemptEvent")
+      return go({
         ...s,
-        sel: ev.stage,
-        attempt: ev.attempt,
+        tab: "Attempts",
+        attempt: g.events.find((e) => e.seq === s.event)?.attempt,
         call: undefined,
         format: undefined,
-        event: ev.seq,
-        tab: "Events",
-        view: "Timeline",
       });
-      $("content")
-        .querySelector('[data-act="event:' + idx + '"]')
-        ?.scrollIntoView({ block: "center" });
-      return;
-    }
+    if (g && s.view === "Timeline" && eventsView.action(a)) return;
     if (a === "replay") return replay();
     if (a === "plus" || a === "minus")
       zoom(viewPos.zoom * (a === "plus" ? 1.3 : 1 / 1.3));
@@ -1098,6 +1231,7 @@ export function mountApp(
   }
   modal.addEventListener("close", () => {
     if (!modal.open) {
+      if (connection === "Updates pending" && !fetching && !pending) refresh();
       unexpand();
       modal.replaceChildren();
     }
@@ -1132,6 +1266,12 @@ export function mountApp(
         insHide = !insHide;
         panels();
       }
+      if (["ArrowDown", "ArrowUp"].includes(e.key) && s.view === "Timeline") {
+        e.preventDefault();
+        return eventsView.action(
+          e.key === "ArrowDown" ? "nextEvent" : "previousEvent",
+        );
+      }
       if (["ArrowDown", "ArrowUp"].includes(e.key) && canvas) {
         e.preventDefault();
         const ns = g.nodes;
@@ -1163,17 +1303,25 @@ export function mountApp(
     const b = root.querySelector(".connection");
     if (b) {
       b.innerHTML = icon("Activity") + esc(message);
+      b.setAttribute("aria-label", "Backend connection · " + message);
+      b.title = lastSync
+        ? "Last successful poll · " + stamp(lastSync) + " UTC"
+        : "Connecting to Explorer";
+      const freshness = $("freshness");
+      if (freshness)
+        freshness.textContent = message.startsWith("Stale")
+          ? "Disconnected · Last updated " +
+            stamp(lastSync) +
+            " UTC · Retrying…"
+          : "";
       b.classList.toggle("stale", message !== "Live");
     } else $("foot").textContent = message;
   }
   async function refresh(force = false, restore = null, push = false) {
     clearTimeout(timer);
     const token = ++generation;
+    fetching = true;
     try {
-      if (clock || modal.open) {
-        status("Paused");
-        return;
-      }
       const url = pending || workspace.getHash();
       const ref = paramsOf(url).get("ref");
       const result = await load(
@@ -1183,8 +1331,9 @@ export function mountApp(
         filter,
       );
       if (signal.aborted || token !== generation) return;
-      if (clock || modal.open) {
-        status("Paused");
+      lastSync = Date.now();
+      if (clock || (modal.open && !modal.contains($("inspect")))) {
+        status(result?.data ? "Updates pending" : "Live");
         return;
       }
       if (!result?.data) {
@@ -1214,7 +1363,7 @@ export function mountApp(
       ) {
         s = next;
         g = sets[s.i];
-        n = g.nodes[s.sel];
+        n = inspectedNode();
         sidebar();
       } else {
         pending = target;
@@ -1229,6 +1378,7 @@ export function mountApp(
                   : {
                       ...before,
                       view: null,
+                      timeline: null,
                       cam: null,
                       scroll: 0,
                       body: 0,
@@ -1242,6 +1392,7 @@ export function mountApp(
       console.error(error);
       status(s ? "Stale · retrying" : "Offline · retrying");
     } finally {
+      if (token === generation) fetching = false;
       if (!signal.aborted && token === generation)
         timer = setTimeout(
           () => (pending ? refresh(true, restore, push) : refresh()),
