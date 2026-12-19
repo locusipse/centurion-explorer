@@ -281,6 +281,21 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       res.writeHead(405, { Allow: allowed.join(", ") }).end();
       return;
     }
+    if (!policyPath && process.env.EXPLORER_PROTOTYPE === "1" && req.method === "GET") {
+      if (url.pathname === "/prototype/data") {
+        const {liveRuns} = await import("./prototype.js");
+        const result = await liveRuns(local, url.searchParams.get("version"));
+        res.writeHead(200, {"Content-Type":"application/json"}).end(JSON.stringify(result));
+        return;
+      }
+      if (url.pathname === "/prototype" || url.pathname === "/prototype.js") {
+        const js = url.pathname.endsWith(".js");
+        const bytes = readFileSync(new URL(js ? "./prototype.js.bundle" : "./prototype.html", import.meta.url));
+        res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src data:; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");
+        res.writeHead(200, {"Content-Type": js ? "text/javascript" : "text/html; charset=utf-8"}).end(bytes);
+        return;
+      }
+    }
     if (evalRunner && url.pathname === "/evals") {
       await serveEvals(req, res, url, origin, evalRunner);
       return;
