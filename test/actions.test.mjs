@@ -710,3 +710,31 @@ test("prototype reviews are inert, require the gate's grant and recheck permissi
   assert.equal(web.daemon.mutations()[0].args.run_id, "root");
   assert.equal(web.daemon.mutations().length, 1);
 });
+
+test("prototype spec offers, pinned quotes and latest-only confirmation respect current grants", async (t) => {
+  const history = specHistory();
+  history.conductors[0].versions.push(specVersion(3, v2, blob2));
+  const web = await start({ ...on, EXPLORER_PROTOTYPE: "1" }, { actors: [owner(["comment", "ready"])] }, [], history);
+  t.after(web.close);
+  const data = await (await fetch(web.origin + "/prototype/workspace?run=kid")).json();
+  assert.deepEqual(data.offers.sort(), ["comment", "ready"]);
+  const send = (fields, phase = "review") => post(web, "/runs/kid/actions", fields, { "X-Explorer-Decision": phase });
+  const target = { conductor: "kid", blob: blob2, revision: "3" };
+  const draft = { ...target, action: "spec.send", comments: JSON.stringify([{ kind: "remark", start: 3, end: 3, text: "Check" }]) };
+  const ready = { ...target, action: "spec.ready" };
+  for (const fields of [draft, ready]) {
+    assert.equal((await send({ ...fields, revision: "2" })).status, 409);
+    assert.equal((await send({ ...fields, blob: blob1 })).status, 409);
+    assert.equal((await send({ ...fields, blob: blob1, nonce: "a".repeat(32) }, "confirm")).status, 409);
+  }
+  const review = await (await send(draft)).json();
+  assert.match(review.facts.find(([k]) => k === "Version")[1], /revision 3/);
+  assert.equal(review.confirmation.revision, "3");
+  assert.equal(review.comments[0].quote, "Beta <line> & 'more'.");
+  const mark = await (await send(ready)).json();
+  web.daemon.world.actors = [owner(["comment"])];
+  assert.equal((await send(mark.confirmation, "confirm")).status, 403);
+  assert.deepEqual(web.daemon.mutations(), []);
+  assert.equal((await send(review.confirmation, "confirm")).status, 200);
+  assert.deepEqual(web.daemon.mutations()[0].args.comments, review.comments);
+});

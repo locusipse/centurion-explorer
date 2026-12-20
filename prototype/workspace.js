@@ -1,3 +1,4 @@
+import { specReview } from "./spec-review.js";
 import { esc, when } from "@locusipse/ui-framework";
 
 export const workspaceStyles = `
@@ -9,6 +10,17 @@ export const workspaceStyles = `
 .workfiles .choices button{display:block;text-align:left;padding:10px;width:100%;height:auto;white-space:normal}
 .workfiles .choices input{width:100%;border:1px solid var(--line);border-radius:7px;padding:8px;margin-bottom:8px}
 .workfiles .reader{height:54vh;border:1px solid var(--line);border-radius:9px}
+.workfiles .preview:has(.spec-review) .reader{height:auto;max-height:max(240px,54vh)}
+.workfiles .preview:has(.spec-review) .document{flex:1 1 auto}
+.spec-review fieldset label{display:block;margin:6px 0}
+.spec-review h3{margin-top:14px}
+.workfiles .spec-review{margin:12px 0;overflow-wrap:anywhere}
+.spec-review article,.spec-review fieldset{min-width:0;margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:8px}
+.spec-review blockquote,.spec-review .verbatim{white-space:pre-wrap;margin:8px 0}
+.spec-review blockquote{border-left:3px solid var(--accent);padding:6px 10px;background:var(--muted);font:12px/1.6 monospace}
+.spec-review input,.spec-review select{padding:6px;border:1px solid var(--line);border-radius:5px}
+.spec-review input{width:80px}
+.spec-review .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .workfiles .paths{max-height:160px;overflow:auto;margin-bottom:10px}
 .workfiles .paths div{padding:4px 0;font:12px monospace}
 .workfiles .insert{color:#166443;background:#e7f6ed}
@@ -28,6 +40,7 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
     if (!response.ok) throw Error("Workspace unavailable");
     return response.json();
   };
+  const drafts = new Map();
   let ticket = 0;
   const note = (el, text) => {
     const p = document.createElement("p");
@@ -64,15 +77,25 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
       panel.querySelector("button").onclick = () => refresh(section);
     }
   }
-  function render({ files, snapshots, spec, root }, selected) {
+  function render({ files, snapshots, spec, root, offers = [] }, selected) {
     const tree = files?.tree;
     const live = tree?.files ?? [];
     const changes = [...(snapshots?.value ?? [])].reverse();
     const versions = (spec?.history?.conductors ?? [])
       .flatMap((c) =>
-        c.versions.map((v) => ({ ...v, writer: c.conductor_run_id })),
+        c.versions.map((v) => ({
+          ...v,
+          writer: c.conductor_run_id,
+          latest: c.versions.at(-1).revision,
+          batches: (c.batches ?? [])
+            .filter((b) => b.blob === v.blob && b.spec_path === v.path)
+            .sort((a, b) => b.sent_at_ms - a.sent_at_ms),
+        })),
       )
-      .sort((a, b) => b.recorded_at_ms - a.recorded_at_ms);
+      .sort(
+        (a, b) =>
+          b.recorded_at_ms - a.recorded_at_ms || b.revision - a.revision,
+      );
     const sections = { Files: live, Changes: changes, Specs: versions };
     const initial =
       selected ||
@@ -124,7 +147,18 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
           ? [x.path, x.kind + " · " + x.size + " bytes"]
           : key === "Changes"
             ? [x.label || x.key, x.run.slice(-8) + " · " + when(x.at) + " UTC"]
-            : [x.path, "Revision " + x.revision + " · " + x.writer.slice(-8)];
+            : [
+                x.path,
+                "Revision " +
+                  x.revision +
+                  " · " +
+                  x.writer.slice(-8) +
+                  (x.batches.length
+                    ? " · " +
+                      x.batches.reduce((n, b) => n + b.comments.length, 0) +
+                      " comments"
+                    : ""),
+              ];
       let selectedItem;
       function draw() {
         list.replaceChildren();
@@ -154,7 +188,17 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
       }
       async function display(x, id) {
         preview.replaceChildren();
-        if (key === "Specs") return show(preview, x.path, x.text, "Markdown");
+        if (key === "Specs") {
+          show(preview, x.path, x.text, "Markdown");
+          return specReview(preview, x, {
+            offers,
+            api,
+            run,
+            root,
+            signal,
+            drafts,
+          });
+        }
         if (key === "Changes") {
           const s = x.snapshot;
           preview.innerHTML = `<p>${esc(s.base_commit.slice(0, 10))} → ${esc(s.head.slice(0, 10))} · ${s.files.length} files${s.truncated ? " · Truncated" : ""}</p><div class=paths>${s.files.map((f) => `<div>${esc(f.status)} · ${esc(f.path)}${f.path_truncated ? "…" : ""} +${f.added} −${f.removed}</div>`).join("")}</div>`;

@@ -1034,3 +1034,105 @@ test("gate controls show only allowed choices, cancel safely and reuse a confirm
   );
   assert.equal(posts[1].body, posts[2].body);
 });
+
+test("spec review keeps drafts on their revision, shows recorded answers and confirms only after review", async (t) => {
+  const versions = [1, 2].map((revision) => ({
+    path: "spec.md",
+    revision,
+    blob: "b" + revision,
+    text: "# Title\n<line>\n",
+    recorded_at_ms: revision,
+  }));
+  const batches = [
+    {
+      spec_path: "spec.md",
+      blob: "b1",
+      by_claimed: "<img>",
+      sent_at_ms: 123,
+      comments: [
+        {
+          lines: { start: 2, end: 2 },
+          kind: "remark",
+          quote: "<line>",
+          text: "<script>",
+          answer: { verdict: "applied", revision: 2, text: "Fixed" },
+        },
+      ],
+    },
+  ];
+  const { w, q, mount, until } = viewer(
+    t,
+    "#ref=kid&view=Workspace",
+    (_, path) =>
+      path === "/prototype/workspace"
+        ? {
+            run: "kid",
+            root: "r",
+            offers: ["comment", "ready"],
+            spec: {
+              state: "ok",
+              history: {
+                conductors: [{ conductor_run_id: "writer", versions, batches }],
+              },
+            },
+          }
+        : { data: [run("kid")] },
+  );
+  const read = w.fetch,
+    posts = [];
+  w.fetch = async (url, opts) => {
+    if (opts?.method !== "POST") return read(url, opts);
+    const fields = Object.fromEntries(opts.body);
+    posts.push(fields);
+    const comments = fields.comments
+      ? JSON.parse(fields.comments).map((c) => ({
+          ...c,
+          lines: c,
+          quote: "# Title",
+        }))
+      : [];
+    return {
+      ok: true,
+      json: async () =>
+        fields.nonce
+          ? { accepted: true }
+          : {
+              facts: [["Blob", fields.blob]],
+              label: "Confirm",
+              comments,
+              confirmation: { ...fields, nonce: "key" },
+            },
+    };
+  };
+  t.after(mount());
+  await until(() => q("[data-ready]"));
+  q("[data-ready]").click();
+  await until(() => q("[data-confirm]"));
+  assert.equal(posts[0].action, "spec.ready");
+  assert.equal(q("[data-edit]"), null);
+  assert.equal(posts[0].revision, "2");
+  q("[data-cancel]").click();
+  q("[data-add]").click();
+  const note = q("fieldset textarea");
+  note.value = "<img>draft";
+  note.dispatchEvent(new w.Event("input", { bubbles: true }));
+  assert(!q("[data-ready]"));
+  q(".choices button:last-child").click();
+  assert(!q("[data-add]"));
+  assert(!q("fieldset"));
+  assert.match(q(".spec-review").textContent, /applied · Revision 2Fixed/);
+  assert(!q(".spec-review img,.spec-review script"));
+  q(".choices button").click();
+  assert.equal(q("fieldset textarea").value, "<img>draft");
+  q("[data-send]").click();
+  await until(() => q("[data-confirm]"));
+  assert.match(q(".draft article").textContent, /<img>draft/);
+  assert(!q(".draft img"));
+  assert(!w.location.hash.includes("draft"));
+  assert.equal(posts.length, 2);
+  q("[data-confirm]").click();
+  await until(() => q(".spec-review [role=status]"));
+  assert.deepEqual(posts[2], { ...posts[1], nonce: "key" });
+  assert.equal(posts[2].blob, "b2");
+  assert.equal(posts[2].conductor, "writer");
+});

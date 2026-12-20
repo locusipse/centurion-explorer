@@ -42,6 +42,10 @@ Open `#ref=<run>&view=Workspace` to browse the run’s workspace. Files loads th
 
 Changes lists recorded snapshots and their diffs. Specs shows recorded spec revisions. Both use the root run returned by the scoped run lookup and the existing Centurion store readers. Configure `EXPLORER_CENTURION`, `EXPLORER_CENTURION_STORE` and the matching `EXPLORER_CENTURION_DATABASE` to enable history. Full workspace opens the existing Explorer page. Back returns to the previous selection. File previews are local to this view and their contents stay out of links and saved navigation.
 
+Specs groups comments and replies by conductor, file and recorded content. Select a revision to inspect its quoted lines, suggested edits and replies. On the latest revision, local actions with the `comment` grant allow up to 64 remarks, replacements, insertions or deletions per batch. Drafts stay in memory while switching revisions within Workspace. Leaving Workspace clears them. Send or discard drafts before reviewing readiness with the `ready` grant.
+
+Review shows the exact quotes read from the store. Confirmation checks the revision, content and grant again. If the revision has changed, refresh and draft on the new revision. Marking a spec ready is separate from approving a gate.
+
 ### Retained documents
 
 Open Documents on a completed activity to read its receipt from the recorded completion event. The inspector checks the selected document’s original UTF-8 bytes against its recorded SHA-256 digest. A verified input links to the run input or an earlier producer only when the recorded source, name, digest and text match. An activity source must also match the named attempt. Back returns to the consumer. Captured calls remain under Input and Output.

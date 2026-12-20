@@ -114,6 +114,10 @@ const actions = actionsEnabled(process.env);
  */
 const gateOffers = (wanted: boolean): Promise<ReadonlySet<string>> =>
   actions && wanted ? offeredGrants(local).catch(() => new Set<string>()) : Promise.resolve(new Set<string>());
+async function specOffers(view: Awaited<ReturnType<typeof collect>>) {
+  const versioned = view.spec?.state === "ok" && view.spec.history.conductors.some((each) => each.versions.length > 0);
+  return actions && versioned ? await offeredGrants(local, specOffer).catch(() => new Set<string>()) : new Set<string>();
+}
 const port = Number(process.env.PORT ?? 4317);
 const origin = policyPath ? loadPolicy(policyPath).origin : "http://127.0.0.1:" + port;
 const host = new URL(origin).host;
@@ -354,7 +358,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
           collect(local, run),
           live ? readTree(local, run.id) : undefined,
         ]);
-        res.end(JSON.stringify({ ...view, files }));
+        res.end(JSON.stringify({ ...view, files, offers: [...await specOffers(view)] }));
         return;
       }
       if (url.pathname === "/prototype/activity") {
@@ -651,8 +655,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       const live: LivePart | undefined = liveServed(ops) ? { tree: await readTree(source, run.id, at), at } : undefined;
       const chosen = view.snapshots.state === "ok" ? select(view.snapshots.value, url.searchParams.get("run"), url.searchParams.get("key")) : undefined;
       // With the action route on, a recorded version offers drafting and sending a batch, and marking it ready, per grant.
-      const versioned = view.spec?.state === "ok" && view.spec.history.conductors.some((each) => each.versions.length > 0);
-      const offers = actions && versioned ? await offeredGrants(local, specOffer).catch(() => new Set<string>()) : new Set<string>();
+      const offers = await specOffers(view);
       res.end(workspacePage(view, chosen, offers, live));
       return;
     }

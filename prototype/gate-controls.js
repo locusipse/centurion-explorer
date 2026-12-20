@@ -1,3 +1,4 @@
+import { actionReview } from "./action-review.js";
 import { esc } from "@locusipse/ui-framework";
 
 export function gateControls(host, view, root, api, signal, refresh) {
@@ -10,32 +11,12 @@ export function gateControls(host, view, root, api, signal, refresh) {
     return;
   }
   const names = { approve: "Approve", reject: "Reject", steer: "Steer" };
-  const endpoint = api + "runs/" + encodeURIComponent(gate.run_id) + "/actions";
-  async function request(phase, fields) {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
-      headers: { "X-Explorer-Decision": phase },
-      body: new URLSearchParams(fields),
-    });
-    if (!response.ok) {
-      const messages = {
-        400: "Check the text and try again.",
-        403: "Permission denied. Refresh to check your grants.",
-        404: "This request is no longer available. Refresh the run.",
-        405: "This operation is unavailable.",
-        409: "The request conflicts with a previous action. Refresh the run.",
-        413: "The message is too long. Shorten it and try again.",
-      };
-      throw Object.assign(
-        new Error(messages[response.status] || "Could not verify the result."),
-        { refused: response.status < 500 },
-      );
-    }
-    return response.json();
-  }
+  const { request, confirmReview } = actionReview(
+    host,
+    api,
+    gate.run_id,
+    signal,
+  );
   function choose(sent = false) {
     host.innerHTML =
       (sent === true ? '<p role="status">Steering note accepted.</p>' : "") +
@@ -82,52 +63,33 @@ export function gateControls(host, view, root, api, signal, refresh) {
       error.textContent = "";
       try {
         const data = await request("review", fields);
-        if (host.isConnected) confirmReview(data, choice, text.value);
+        if (host.isConnected)
+          confirmReview(data, {
+            choice,
+            title:
+              choice === "steer"
+                ? data.label
+                : names[choice] + " gate " + gate.name,
+            onEdit: () => draft(choice, text.value),
+            onCancel: () => choose(),
+            accepted() {
+              if (choice === "steer") {
+                choose(true);
+              } else {
+                host.innerHTML =
+                  '<p role="status">Decision accepted. Updating gate history…</p>';
+                // If the event stream has not replaced the card, reread the store after its cache window.
+                setTimeout(() => {
+                  if (host.isConnected) refresh();
+                }, 2200);
+              }
+            },
+          });
       } catch (e) {
         error.textContent = e.refused
           ? e.message
           : "Review unavailable. Nothing was sent.";
         text.disabled = review.disabled = cancel.disabled = false;
-      }
-    };
-  }
-  function confirmReview({ facts, label, confirmation }, choice, value) {
-    host.innerHTML = `<div class="draft"><strong>Review before sending</strong><dl>${facts.map(([key, v]) => `<dt>${esc(key)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
- <div class="actions"><button class="border primary ${choice}" data-confirm>${esc(choice === "steer" ? label : names[choice] + " gate " + gate.name)}</button><button class="border" data-edit>Edit</button><button class="border" data-cancel>Cancel</button></div><p role="alert"></p></div>`;
-    const send = host.querySelector("[data-confirm]"),
-      edit = host.querySelector("[data-edit]"),
-      cancel = host.querySelector("[data-cancel]"),
-      error = host.querySelector("[role=alert]");
-    edit.onclick = () => draft(choice, value);
-    cancel.onclick = () => choose();
-    send.onclick = async () => {
-      if (send.disabled) return;
-      send.disabled = edit.disabled = cancel.disabled = true;
-      error.textContent = "";
-      try {
-        const result = await request("confirm", confirmation);
-        if (!result.accepted) throw Error();
-        if (!host.isConnected) return;
-        if (choice === "steer") {
-          choose(true);
-        } else {
-          host.innerHTML =
-            '<p role="status">Decision accepted. Updating gate history…</p>';
-          // If the event stream has not replaced the card, reread the store after its cache window.
-          setTimeout(() => {
-            if (host.isConnected) refresh();
-          }, 2200);
-        }
-      } catch (e) {
-        error.textContent = e.refused
-          ? e.message
-          : "Delivery uncertain. Retry this confirmation with the same request key or refresh to check the run.";
-        if (e.refused) {
-          edit.disabled = cancel.disabled = false;
-        } else {
-          send.disabled = false;
-          send.textContent = "Retry confirmation";
-        }
       }
     };
   }

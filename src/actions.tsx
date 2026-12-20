@@ -223,7 +223,7 @@ const fieldsOf: Record<string, string[]> = {
  * The conductor and version a batch or ready names, from the spec record of the run's root read in this request: the
  * conductor must be one the store holds for that root, and the blob one of its recorded versions.
  */
-async function specVersion(source: Source, root: string, input: URLSearchParams) {
+async function specVersion(source: Source, root: string, input: URLSearchParams, latestOnly: boolean) {
   const conductor = input.get("conductor") ?? "";
   const blob = input.get("blob") ?? "";
   if (!runId.test(conductor) || !blobId.test(blob)) throw new Refusal(400, "The form does not name a conductor run and a spec version.");
@@ -231,6 +231,13 @@ async function specVersion(source: Source, root: string, input: URLSearchParams)
   if (read.state !== "ok") throw new Refusal(503, "The spec record of the run could not be read from Centurion's store.");
   const held = read.history.conductors.find((each) => each.conductor_run_id === conductor);
   if (!held) throw new Refusal(404, "No conductor of this run's tree recorded a spec with that run.");
+  // Identical content may be recorded again. Pin prototype reviews to the displayed revision as well as the blob.
+  if (latestOnly) {
+    const latest = held.versions.at(-1);
+    if (!latest || latest.blob !== blob || String(latest.revision) !== input.get("revision"))
+      throw new Refusal(409, "Refresh to review the latest revision.");
+    return { conductor, version: latest, latest, current: true };
+  }
   const version = held.versions.find((each) => each.blob === blob);
   if (!version) throw new Refusal(400, "The conductor recorded no spec version " + blob + ".", "invalid", "no_version");
   const latest = held.versions.at(-1) as SpecVersion;
@@ -245,9 +252,11 @@ async function specVersion(source: Source, root: string, input: URLSearchParams)
  * (a resubmit, a retry after a lost answer): it then names the gate by the key the review page put in the form, which must be
  * a gate of this run in the store, and lets `centuriond` replay the first answer or refuse.
  */
-async function plan(source: Source, runParam: string, input: URLSearchParams, extra: string[], posted: boolean): Promise<Plan> {
+async function plan(source: Source, runParam: string, input: URLSearchParams, extra: string[], posted: boolean, latestOnly = false): Promise<Plan> {
   const action = input.get("action") ?? "";
   if (!offered.has(action)) throw new Refusal(400, "Explorer does not offer this action.");
+  const pinned = latestOnly && (action === "spec.send" || action === "spec.ready");
+  if (pinned) extra = [...extra, "revision"];
   for (const key of input.keys())
     if (![...fieldsOf[action], ...extra].includes(key)) throw new Refusal(400, "The form has a field this action does not take.");
   if (new Set(input.keys()).size !== [...input.keys()].length) throw new Refusal(400, "The form names a field twice.");
@@ -286,7 +295,7 @@ async function plan(source: Source, runParam: string, input: URLSearchParams, ex
     };
   } else if (action === "spec.send") {
     const drafts = parseDrafts(input.get("comments") ?? "");
-    const { conductor, version, latest, current } = await specVersion(source, run.root_run_id, input);
+    const { conductor, version, latest, current } = await specVersion(source, run.root_run_id, input, latestOnly);
     // A batch is never moved to another version: drafts on an earlier one are refused, as `centuriond` would refuse them.
     if (!current)
       throw new Refusal(409, "The comments are on revision " + version.revision + ", and the latest is revision " + latest.revision +
@@ -306,7 +315,7 @@ async function plan(source: Source, runParam: string, input: URLSearchParams, ex
       drafts: { root: run.root_run_id, conductor, blob: version.blob },
     };
   } else if (action === "spec.ready") {
-    const { conductor, version, current } = await specVersion(source, run.root_run_id, input);
+    const { conductor, version, current } = await specVersion(source, run.root_run_id, input, latestOnly);
     result = {
       action,
       target: conductor + "/" + version.blob,
@@ -334,6 +343,7 @@ async function plan(source: Source, runParam: string, input: URLSearchParams, ex
   }
   if (!(await actorGrants(source, Date.now(), posted)).has(result.grant))
     throw new Refusal(403, "Explorer's actor does not hold the " + result.grant + " grant.");
+  if (pinned) result.fields.push(["revision", input.get("revision")!]);
   return { ...result, run: run.id };
 }
 
@@ -437,12 +447,12 @@ export async function serveActions(req: IncomingMessage, res: ServerResponse, ur
     // It can only return a review. Confirmation uses the regular nonce and mutation path.
     const phase = req.headers["x-explorer-decision"];
     if (phase !== undefined) {
-      if (process.env.EXPLORER_PROTOTYPE !== "1" || !["gate.answer", "steer"].includes(input.get("action") ?? ""))
+      if (process.env.EXPLORER_PROTOTYPE !== "1" || !offered.has(input.get("action") ?? ""))
         throw new Refusal(404, "Unknown action.");
       if (phase === "review") {
-        const { action, facts, fields, label } = await plan(source, run, input, ["action"], false);
+        const { action, facts, fields, label, comments } = await plan(source, run, input, ["action"], false, true);
         res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
-          facts, label, confirmation: { action, ...Object.fromEntries(fields), nonce: randomBytes(16).toString("hex") },
+          facts, label, comments, confirmation: { action, ...Object.fromEntries(fields), nonce: randomBytes(16).toString("hex") },
         }));
         return;
       }
@@ -450,7 +460,7 @@ export async function serveActions(req: IncomingMessage, res: ServerResponse, ur
     }
     const once = input.get("nonce") ?? "";
     if (!nonce.test(once)) throw new Refusal(400, "Open the review page and send from its button.");
-    const step = await plan(source, run, input, ["action", "nonce"], true);
+    const step = await plan(source, run, input, ["action", "nonce"], true, phase === "confirm");
     const key = requestKey(step.run, step.target, step.action, source.scope, once);
     const result = await mutate<unknown>(source.socket, source.scope, operationOf[step.action], { ...step.args, request_key: key });
     if (phase === "confirm") {

@@ -327,9 +327,7 @@ export function mountApp(
     sidebar();
     header();
     if (g) {
-      $("head")
-        .querySelector(".views .active")
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      revealActiveView();
       if (redraw) {
         draw(restore?.cam || positions.get(g.ref));
         $("content").scrollTop = restore?.scroll || 0;
@@ -1482,6 +1480,11 @@ export function mountApp(
     },
     { signal },
   );
+  function revealActiveView() {
+    $("head")
+      .querySelector(".views .active")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
   const resize = new ResizeObserver(() => {
     if (compact !== host.clientWidth < 920) {
       compact = host.clientWidth < 920;
@@ -1489,6 +1492,7 @@ export function mountApp(
       insHide = host.clientWidth < 720;
       panels();
     }
+    revealActiveView();
   });
   resize.observe(host);
   let revision,
