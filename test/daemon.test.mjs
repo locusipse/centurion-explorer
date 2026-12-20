@@ -6,6 +6,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { serverIdleMs } from "../dist/server-idle.js";
 import { DaemonKeeper, daemonSettings } from "../dist/daemon.js";
 
 // Explorer starts and holds `centuriond` (Explorer ADR 0002): it starts the daemon command when no daemon answers and waits
@@ -66,7 +67,9 @@ async function service(env) {
   }
   return {
     origin,
+    web,
     close: async () => {
+      if (web.exitCode !== null || web.signalCode) return;
       web.kill();
       await once(web, "exit");
     },
@@ -220,4 +223,58 @@ test("Explorer never takes the daemon lock, never creates or removes the socket 
   const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
   for (const forbidden of [/serve\.lock/, /\bflock\b/, /\bunlink/, /\brm(Sync)?\(/, /\.listen\(/, /createServer/, /process\.kill/, /\.pid\b/])
     assert.doesNotMatch(code, forbidden);
+});
+
+test("only on-demand local servers retire by default, independently of the daemon timer", () => {
+  const local = { EXPLORER_DAEMON_COMMAND: "/bin/centuriond", EXPLORER_DAEMON_IDLE_EXIT: "2s" };
+  assert.equal(serverIdleMs(local), 300000);
+  assert.equal(serverIdleMs({}), 0);
+  assert.equal(serverIdleMs({ ...local, EXPLORER_IDLE_EXIT: "0" }), 0);
+  assert.equal(serverIdleMs({ EXPLORER_IDLE_EXIT: "1s" }), 1000);
+  assert.equal(serverIdleMs({ EXPLORER_IDLE_EXIT: "3m" }), 180000);
+  assert.equal(serverIdleMs({ ...local, EXPLORER_HOSTED_CONFIG: "/policy", EXPLORER_IDLE_EXIT: "50ms" }), 0);
+  for (const invalid of ["-1", "1", "3h", "0ms", "40000m"])
+    assert.throws(() => serverIdleMs({ EXPLORER_IDLE_EXIT: invalid }), /EXPLORER_IDLE_EXIT/);
+});
+
+test("an unused listener exits cleanly without starting Centurion", async () => {
+  const fake = await setup();
+  const server = await service({ EXPLORER_IDLE_EXIT: "400ms", EXPLORER_DAEMON_COMMAND: fake.command,
+    EXPLORER_CENTURION_DATABASE: fake.database });
+  try {
+    assert.deepEqual(await once(server.web, "exit", { signal: AbortSignal.timeout(5000) }), [0, null]);
+    assert.deepEqual(await fake.events(), []);
+    await assert.rejects(fetch(server.origin));
+  } finally {
+    await server.close();
+    await fake.close();
+  }
+});
+
+test("the final stream starts the server cooldown and new history reads reset it", async () => {
+  const fake = await setup();
+  const server = await service({ EXPLORER_IDLE_EXIT: "1200ms", EXPLORER_DAEMON_COMMAND: fake.command,
+    EXPLORER_CENTURION_DATABASE: fake.database });
+  try {
+    const first = await stream(server.origin);
+    const second = await stream(server.origin);
+    first.abort();
+    await first.ended;
+    await sleep(1500);
+    assert.equal(server.web.exitCode, null);
+    second.abort();
+    await second.ended;
+    await sleep(600);
+    const response = await fetch(server.origin + "/runs");
+    assert.equal(response.status, 200);
+    await response.text();
+    const start = Date.now();
+    const result = await once(server.web, "exit", { signal: AbortSignal.timeout(8000) });
+    assert.deepEqual(result, [0, null]);
+    assert.ok(Date.now() - start >= 1050);
+    await assert.rejects(fetch(server.origin));
+  } finally {
+    await server.close();
+    await fake.close();
+  }
 });

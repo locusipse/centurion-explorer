@@ -1,3 +1,4 @@
+import { retireWhenIdle, serverIdleMs } from "./server-idle.js";
 import { bundleComparison, comparisonData } from "./bundle-diff.js";
 import { configuredEvalRunner, evaluationHistory, serveEvals } from "./evals.js";
 import { bundleFile, bundleList, bundlePage, bundleRunHistory, bundleUrl, catalog, definitionNames } from "./bundles.js";
@@ -888,8 +889,12 @@ if (main) {
         void Promise.race([telemetry.stop(), new Promise((resolve) => setTimeout(resolve, 1000))]).finally(() => process.exit(0));
       });
 }
-if (main)
+if (main) {
   // A batch's review page is a GET whose query carries the drafted comments, up to 192 KiB (Explorer ADR 0001 sections 3-4).
-  createServer({ maxHeaderSize: 256 * 1024 }, serve).listen(port, "127.0.0.1", () =>
-    console.log("Centurion Explorer at " + origin + "/"),
-  );
+  const server = createServer({ maxHeaderSize: 256 * 1024 }, serve);
+  retireWhenIdle(server, serverIdleMs(process.env), () => {
+    console.log("Centurion Explorer stopped after inactivity.");
+    void Promise.allSettled([daemon?.close(), telemetry.stop()]);
+  });
+  server.listen(port, "127.0.0.1", () => console.log("Centurion Explorer at " + origin + "/"));
+}
