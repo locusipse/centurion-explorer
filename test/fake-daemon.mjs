@@ -84,6 +84,7 @@ export async function fakeDaemon(path, state) {
         } else if (frame.op === "run.follow") {
           // Nothing more happens to the run: the follow stays open until the daemon retires or the client goes.
           follows.add({ socket, id: frame.id });
+          state?.onEvent?.({ event: "follow" });
         } else if (frame.op === "centurion.workspace.tree" || frame.op === "centurion.workspace.file") {
           const answer = world.workspace[frame.op.slice("centurion.workspace.".length)](frame.args);
           answer.error ? fail(answer.error.code, answer.error.details) : reply(answer.result);
@@ -100,7 +101,12 @@ export async function fakeDaemon(path, state) {
           const run = world.runs.find((r) => r.id === frame.args.run_id);
           run ? reply({ run, activities: [], interactions: world.interactions[run.id] ?? [] }) : fail("not_found");
         } else if (frame.op === "run.list") reply({ runs: world.runs, next: null });
-        else if (frame.op === "bundle.list") reply({ bundles: [], next: null });
+        else if (frame.op === "bundle.list") reply({ bundles: world.bundles ?? [], next: null });
+        else if (frame.op === "bundle.get" && world.bundle) {
+          const bundle = world.bundle(frame.args);
+          if (bundle) reply(bundle);
+          else fail("not_found");
+        }
         else if (frame.op === "centurion.actor.list") reply({ actors: world.actors });
         else if (frame.op.startsWith("centurion.")) {
           const { request_key: key, ...args } = frame.args ?? {};

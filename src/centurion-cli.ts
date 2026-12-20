@@ -42,6 +42,8 @@ export const runId = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 export interface Call<T> {
   /** The words before the run id, such as `["annotate", "history"]`. */
   command: string[];
+  /** Optional observed revision for cache and in-flight isolation. Never passed to the CLI. */
+  revision?: string;
   /** The run id. It must come from a scoped `run.get` of the same request; a value that is not a run id is refused. */
   subject: string;
   /** The words after the run id, such as `["--json"]`. */
@@ -127,7 +129,7 @@ export function forgetCli() {
  */
 export function readCli<T>(config: CliConfig | undefined, call: Call<T>, now: () => number = Date.now): Promise<CliRead<T>> {
   if (!config) return Promise.resolve({ state: "unconfigured" });
-  const key = JSON.stringify([config.program, config.store, config.database ?? null, call.command, call.subject, call.flags]);
+  const key = JSON.stringify([config.program, config.store, config.database ?? null, call.command, call.subject, call.flags, call.revision]);
   const hit = cache.get(key);
   if (hit && now() - hit.at < ttlMs) return Promise.resolve(hit.read as CliRead<T>);
   const flying = flights.get(key);

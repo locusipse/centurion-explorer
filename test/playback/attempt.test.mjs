@@ -27,15 +27,23 @@ for (const policy of ["full", "metadata"]) {
           assert.equal(calls.length, 2);
           assert.notEqual(calls[0].attempt_id, calls[1].attempt_id);
           await page.goto(origin + "/runs/" + run.id + "/flow");
-          await page.waitForFunction(() => [...document.querySelectorAll(".stage-button")].some(b => b.textContent.includes("capture")));
-          await page.$$eval(".stage-button", buttons => buttons.find(b => b.textContent.includes("capture")).click());
-          await page.waitForFunction(() => document.querySelectorAll(".stage-inspector details").length === 2);
-          const graphCalls = await page.$$eval(".stage-inspector details", els => els.map(el => el.textContent));
-          for (const [i, text] of graphCalls.entries()) {
-            assert.ok(text.includes(calls[i].attempt_id));
-            assert.ok(text.includes(policy + " capture"));
-            if (policy === "full") assert.ok(text.includes(JSON.stringify(calls[i].input, null, 2)));
-            else assert.ok(!text.includes("input"));
+          const wait = selector => page.waitForSelector("#host >>> " + selector);
+          await (await wait('#outline button[title*="capture"]')).click();
+          await (await wait('[data-act="tab:Attempts"]')).click();
+          await page.waitForFunction(() => document.querySelector("#host").shadowRoot.querySelectorAll(".attempt").length === 2);
+          for (const [i,call] of calls.entries()) {
+            const attempt = (await page.$$("#host >>> .attempt"))[i];
+            const text = await attempt.evaluate(el=>el.textContent);
+            assert.ok(text.includes(call.attempt_id));
+            assert.match(text, policy==="full" ? /full capture/i : /metadata|not captured/i);
+            await (await attempt.$(".call-row")).click();
+            await (await wait('[data-act="tab:Input"]')).click();
+            if (policy === "full") {
+              await (await wait('#body [data-act="format:JSON"]')).click();
+              const raw=await page.$eval("#host >>> #body article",el=>el.textContent);
+              assert.ok(raw.includes(JSON.stringify(call.input,null,2)));
+            } else assert.equal(await page.$("#host >>> #body article"),null);
+            await (await wait('[data-act="tab:Attempts"]')).click();
           }
           for (const call of calls) {
             const pane = origin + "/runs/" + run.id + "/terminals/closed-session?attempt=" + call.attempt_id;

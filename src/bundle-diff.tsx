@@ -1,58 +1,12 @@
-import { diffArrays } from "diff";
+import { rowsFor, type Mode, type Line } from "./line-diff.js";
 import { Fragment } from "react";
 import { bundleUrl, catalog, type BundleSource } from "./bundles.js";
 import { EngineError, query } from "./engine.js";
 import { layout } from "./pages.js";
 import { highlighted } from "./syntax.js";
 
-type Mode = "split" | "unified";
-type Line = { number: number; text: string; sign: "" | "+" | "−" };
-type Row = { left?: Line; right?: Line };
 type FileState = "Changed" | "Added" | "Removed" | "Unchanged";
 
-// Keep line terminators in the comparison so a missing final newline remains visible.
-function lines(source: string) {
-  return source.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-}
-function rowsFor(before: string, after: string, mode: Mode): Row[] | undefined {
-  if (before.length + after.length > 512 * 1024) return;
-  const a = lines(before),
-    b = lines(after);
-  if (a.length + b.length > 8000) return;
-  const changes = diffArrays(a, b, { timeout: 100, maxEditLength: 1500 });
-  if (!changes) return;
-  const rows: Row[] = [];
-  let left = 0,
-    right = 0;
-  let deletes: Line[] = [],
-    adds: Line[] = [];
-  function flush() {
-    if (mode === "unified") {
-      for (const line of deletes) rows.push({ left: line });
-      for (const line of adds) rows.push({ right: line });
-    } else {
-      for (let i = 0; i < Math.max(deletes.length, adds.length); i++)
-        rows.push({ left: deletes[i], right: adds[i] });
-    }
-    deletes = [];
-    adds = [];
-  }
-  for (const change of changes) {
-    if (!change.added && !change.removed) flush();
-    for (const text of change.value) {
-      if (change.added) adds.push({ number: ++right, sign: "+", text });
-      else if (change.removed)
-        deletes.push({ number: ++left, sign: "−", text });
-      else
-        rows.push({
-          left: { number: ++left, text, sign: "" },
-          right: { number: ++right, text, sign: "" },
-        });
-    }
-  }
-  flush();
-  return rows;
-}
 function canonicalContract(contract: unknown) {
   return JSON.stringify(
     contract,
@@ -95,7 +49,7 @@ function Content({
   );
 }
 
-export async function bundleComparison(
+export async function comparisonData(
   socket: string,
   scope: string,
   name: string,
@@ -110,34 +64,15 @@ export async function bundleComparison(
   const missing = () =>
     new EngineError("not_found", "Bundle or file unavailable");
   if (index < 0) throw missing();
-  const home = bundleUrl({ name, version });
   const left = Number(params.get("left") ?? versions[Math.max(0, index - 1)]);
   const right = Number(
     params.get("right") ?? (index === 0 ? (versions[1] ?? version) : version),
   );
   if (!versions.includes(left) || !versions.includes(right)) throw missing();
-  if (versions.length < 2)
-    return layout(
-      "Compare versions",
-      <>
-        <a href={home}>← Bundle source</a>
-        <h1>{name}</h1>
-        <p>A second visible version is needed for comparison.</p>
-      </>,
-      "bundles",
-    );
+  if (versions.length < 2) return null;
   const mode = params.get("view") ?? "split";
   if (mode !== "split" && mode !== "unified") throw missing();
   const selected = params.get("file") ?? "entry";
-  const url = (file: string, view: Mode) =>
-    home +
-    "/compare?" +
-    new URLSearchParams({
-      left: String(left),
-      right: String(right),
-      file,
-      view,
-    });
   const read = (version: number, module?: string) =>
     query<BundleSource>(socket, scope, "bundle.get", { name, version, module });
   const [a, b] = await Promise.all([read(left), read(right)]);
@@ -184,6 +119,38 @@ export async function bundleComparison(
   if (!file) throw missing();
   const rows = rowsFor(before, after, mode);
   const language = selected === "contract" ? "json" : "lua";
+  return { versions, left, right, mode, selected, files, file, rows, language } as const;
+}
+
+export async function bundleComparison(
+  socket: string,
+  scope: string,
+  name: string,
+  version: number,
+  params: URLSearchParams,
+) {
+  const home = bundleUrl({ name, version });
+  const data = await comparisonData(socket, scope, name, version, params);
+  if (!data)
+    return layout(
+      "Compare versions",
+      <>
+        <a href={home}>← Bundle source</a>
+        <h1>{name}</h1>
+        <p>A second visible version is needed for comparison.</p>
+      </>,
+      "bundles",
+    );
+  const { versions, left, right, mode, selected, files, file, rows, language } = data;
+  const url = (file: string, view: Mode) =>
+    home +
+    "/compare?" +
+    new URLSearchParams({
+      left: String(left),
+      right: String(right),
+      file,
+      view,
+    });
   function sourceLink(version: number) {
     const target = bundleUrl({ name, version });
     if (selected.startsWith("module:"))

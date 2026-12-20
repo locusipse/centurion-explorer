@@ -102,6 +102,15 @@ test(
           }
           const one = await token("viewer-0"),
             two = await token("viewer-1");
+          assert.match(await (await read("/", one)).text(), /data-standalone/);
+          for (const route of ["/", "/prototype.js", "/prototype/data", "/prototype/workflows"]) {
+            assert.equal((await read(route)).status, 401);
+          }
+          const workspace = "/prototype/data?ref=" + id;
+          assert.ok(JSON.parse(await (await read(workspace, one)).text()).data.some(run => run.source === id));
+          assert.ok(!(await (await read(workspace, two)).text()).includes(id));
+          assert.equal((await read("/prototype/decisions?run="+id,two)).status,404);
+          assert.equal((await read("/prototype/evaluations",one)).status,404);
           for (const bad of [
             undefined,
             await token("stranger"),

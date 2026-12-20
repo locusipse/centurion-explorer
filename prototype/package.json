@@ -1,0 +1,16 @@
+{
+  "name": "@locusipse/explorer-prototype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.js",
+    "test:acceptance": "npm run build && cd .. && node --test prototype/acceptance.test.mjs",
+    "test": "npm run build && node --test navigation.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  },
+  "dependencies": {
+    "@locusipse/ui-framework": "file:vendor/locusipse-ui-framework-0.3.0.tgz"
+  }
+}

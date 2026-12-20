@@ -1,4 +1,4 @@
-import { LayoutDashboard, History, Layers3, Workflow, ListChecks } from "lucide-react";
+import { LayoutDashboard, History, Layers3, Workflow, ListChecks, PanelLeft } from "lucide-react";
 import { Code } from "./code.js";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -48,24 +48,43 @@ export function layout(title: string, body: ReactNode, section: "overview" | "ru
           <meta charSet="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <title>{title + " · Centurion Explorer"}</title>
+          <link rel="stylesheet" href="/workspace-fonts.css" />
           <link rel="stylesheet" href="/style.css" />
         </head>
         <body>
           <a className="skip-nav" href="#workspace">Skip to content</a>
-          <aside className="sidebar">
-            <a className="wordmark" href="/"><Workflow aria-hidden="true"/><span>Centurion <strong>Explorer</strong></span></a>
-            <nav aria-label="Main navigation">
-              {([{id:"overview", href:"/", name:"Dashboard", Icon:LayoutDashboard},
+          <div id="tools">
+            <template {...{shadowrootmode: "open"}}>
+              <link rel="stylesheet" href="/workspace-shell.css" />
+              <div id="app" className="hide-ins">
+                <aside id="nav" aria-label="Explorer navigation">
+                  <div id="brand"><slot name="brand" /></div>
+                  <div id="navcontent"><slot name="navigation" /></div>
+                </aside>
+                <header id="bar">
+                  <button className="tool" aria-controls="nav" aria-label="Toggle navigation"><PanelLeft size={17}/></button>
+                  <span className="line"/><div className="crumb"><b>{title}</b></div>
+                  <span className="space"/><slot name="context"/>
+                </header>
+                <main role="presentation"><div id="content"><slot /></div></main>
+              </div>
+            </template>
+            <a className="brand" slot="brand" href="/#view=Overview"><span className="logo"><Workflow size={23}/></span><span>Centurion<small>Explorer</small></span></a>
+            <nav className="sidebar" slot="navigation" aria-label="Main navigation">
+              {([{id:"overview", href:"/#view=Overview", name:"Overview", Icon:LayoutDashboard},
                  {id:"runs", href:"/runs", name:"Run history", Icon:History},
-                 {id:"bundles", href:"/bundles", name:"Workflow bundles", Icon:Layers3},
+                 {id:"bundles", href:"/#view=Workflows", name:"Workflows", Icon:Layers3},
                  ...(!process.env.EXPLORER_HOSTED_CONFIG &&
                      process.env.EXPLORER_EVAL_WORKBENCH?.startsWith("/") &&
                      process.env.EXPLORER_EVAL_STORE?.startsWith("/")
-                   ? [{id:"evals", href:"/evals", name:"Evals", Icon:ListChecks}] : [])] as const).map(({id,href,name,Icon}) =>
-                <a key={id} href={href} aria-current={section === id ? "page" : undefined}><Icon size={18} aria-hidden="true"/>{name}</a>)}
+                   ? [{id:"evals", href:"/#view=Evaluations", name:"Evaluations", Icon:ListChecks}] : [])] as const).map(({id,href,name,Icon}) =>
+                <a key={id} href={href} aria-current={section === id ? "page" : undefined}><Icon size={16} aria-hidden="true"/>{name}</a>)}
+              <a href="/bundles"><Layers3 size={16} aria-hidden="true"/>Bundle catalog</a>
             </nav>
-          </aside>
-          <main id="workspace">{body}</main>
+            <a slot="context" id="context" hidden>Run graph</a>
+            <main id="workspace">{body}</main>
+          </div>
+          <script type="module" src="/workspace-shell.js" />
         </body>
       </html>,
     )
@@ -333,14 +352,4 @@ export function detail({ run, activities, interactions }: Detail, liveTerminals 
       <script type="module" src="/history.js" />
     </>,
   );
-}
-
-export function flowPage({run}: Detail) {
-  return layout("Workflow graph", <>
-    <a href={runUrl(run.id)}>← Run overview</a>
-    <h1>Workflow graph</h1><p className="mono">{run.id}</p>
-    <link rel="stylesheet" href="/flow-ui.css" />
-    <div id="workflow-flow" data-input={JSON.stringify(run.input)} data-root={run.root_run_id} />
-    <script type="module" src="/flow-ui.js" />
-  </>);
 }

@@ -10,7 +10,7 @@ export interface RetainedDocument {
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
 }
-function documents(value: unknown): RetainedDocument[] {
+export function documents(value: unknown): RetainedDocument[] {
   if (!Array.isArray(value)) return [];
   return value.filter(
     (d): d is RetainedDocument =>

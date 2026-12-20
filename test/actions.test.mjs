@@ -682,3 +682,145 @@ test("the review page names its button instead of asking to confirm", { timeout:
     await web.close();
   }
 });
+
+test("prototype reviews are inert, require the gate's grant and recheck permissions before sending", async (t) => {
+  const web = await start(on, { actors: [owner(["begin", "steer"])] });
+  t.after(web.close);
+  const path = "/runs/kid/actions";
+  const headers = { "X-Explorer-Decision": "review" };
+  const confirm = { "X-Explorer-Decision": "confirm" };
+  const data = await (await fetch(web.origin + "/prototype/decisions?run=kid")).json();
+  assert.equal(data.root, "root");
+  assert.deepEqual(data.open.map(v => [v.gate.name, v.decisions, v.steer]), [
+    ["plan", [], true], ["spec", ["approve", "reject"], true],
+  ]);
+  const draft = { action: "gate.answer", interaction: "int-spec", decision: "approve" };
+  assert.equal((await post(web, path, { ...draft, interaction: "int-plan" }, headers)).status, 403);
+  assert.equal((await post(web, path, draft, confirm)).status, 400);
+  const { confirmation } = await (await post(web, path, draft, headers)).json();
+  assert.equal(confirmation.gate, "phase-0.gate-0");
+  web.daemon.world.actors = [owner(["steer"])];
+  assert.equal((await post(web, path, confirmation, confirm)).status, 403);
+  const note = { action: "steer", note: "Look at <this>\n& review" };
+  const review = await (await post(web, path, note, headers)).json();
+  assert.deepEqual(review.facts, [["Root run", "root"], ["Note", note.note]]);
+  assert.equal((await post(web, path, review.confirmation, headers)).status, 400);
+  assert.deepEqual(web.daemon.mutations(), []);
+  assert.deepEqual(await (await post(web, path, review.confirmation, confirm)).json(), { accepted: true });
+  assert.equal(web.daemon.mutations()[0].args.run_id, "root");
+  assert.equal(web.daemon.mutations().length, 1);
+});
+
+test("prototype spec offers, pinned quotes and latest-only confirmation respect current grants", async (t) => {
+  const history = specHistory();
+  history.conductors[0].versions.push(specVersion(3, v2, blob2));
+  const web = await start(on, { actors: [owner(["comment", "ready"])] }, [], history);
+  t.after(web.close);
+  const data = await (await fetch(web.origin + "/prototype/workspace?run=kid")).json();
+  assert.deepEqual(data.offers.sort(), ["comment", "ready"]);
+  const send = (fields, phase = "review") => post(web, "/runs/kid/actions", fields, { "X-Explorer-Decision": phase });
+  const target = { conductor: "kid", blob: blob2, revision: "3" };
+  const draft = { ...target, action: "spec.send", comments: JSON.stringify([{ kind: "remark", start: 3, end: 3, text: "Check" }]) };
+  const ready = { ...target, action: "spec.ready" };
+  for (const fields of [draft, ready]) {
+    assert.equal((await send({ ...fields, revision: "2" })).status, 409);
+    assert.equal((await send({ ...fields, blob: blob1 })).status, 409);
+    assert.equal((await send({ ...fields, blob: blob1, nonce: "a".repeat(32) }, "confirm")).status, 409);
+  }
+  const review = await (await send(draft)).json();
+  assert.match(review.facts.find(([k]) => k === "Version")[1], /revision 3/);
+  assert.equal(review.confirmation.revision, "3");
+  assert.equal(review.comments[0].quote, "Beta <line> & 'more'.");
+  const mark = await (await send(ready)).json();
+  web.daemon.world.actors = [owner(["comment"])];
+  assert.equal((await send(mark.confirmation, "confirm")).status, 403);
+  assert.deepEqual(web.daemon.mutations(), []);
+  assert.equal((await send(review.confirmation, "confirm")).status, 200);
+  assert.deepEqual(web.daemon.mutations()[0].args.comments, review.comments);
+});
+
+test("prototype evaluation history lists only report fields and never launches jobs", async (t) => {
+  const dir = await mkdtemp("/tmp/explorer-eval-history-");
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, "workbench.py"), `import sys, json
+assert json.load(sys.stdin) == {"op":"list"}
+check = {"status":"fail","expected":"completed","actual":"failed","quote":"private"}
+job = {"state":"finished","evidence_path":"private","run_ids":{"ordered":"first","parallel":"second"},
+       "report":{"status":"incomplete","stages":{"explorer":{"checks":{"walkthrough":{"status":"pass","sha256":"b"*64}}}}}}
+print(json.dumps({"runs":[{"id":"result","started_at":"2026-01-01","definition":{"id":"spec","revision":"rev","expected_result":"private"},"report":{"status":"fail","grader_version":1,"stages":{"test":{"status":"fail","checks":{"workflow_status":check}}}}}],"live_jobs":[job,dict(job,state="running"),dict(job,run_ids={})]}))
+`);
+  const web = await start({ EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
+  t.after(web.close);
+  const path = "/prototype/evaluations";
+  const data = await (await fetch(web.origin + path)).json();
+  assert.doesNotMatch(JSON.stringify(data), /private/);
+  assert.deepEqual(data.jobs.map(j => [j.canRegrade, j.walkthrough]), [[true, true], [false, false], [false, true]]);
+  assert.deepEqual(data.runs[0].stages[0].checks[0], { name: "workflow_status", status: "fail", expected: "completed", actual: "failed" });
+  assert.equal((await post(web, path, { op: "run" })).status, 405);
+  assert.deepEqual(web.daemon.mutations(), []);
+});
+
+test("prototype launches reuse the local eval route and enforce origin and live budget approval", async (t) => {
+  const dir = await mkdtemp("/tmp/explorer-eval-launch-");
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, "workbench.py"), `import sys, json
+request = json.load(sys.stdin)
+if request["op"] == "live_regrade":
+    assert request == {"op":"live_regrade","id":"a"*32}
+    print(json.dumps({"id":request["id"]}))
+    sys.exit()
+if request["op"] == "live_start":
+    assert request["confirmed"] is True and request["approved_cost_cents"] == 27
+else:
+    assert request == {"op":"run","revision":"saved"}
+print(json.dumps({"id":request["op"]}))
+`);
+  const web = await start({ EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
+  t.after(web.close);
+  const headers = { "X-Explorer-Evaluation": "launch" };
+  const saved = { op: "run", revision: "saved" };
+  const live = { op: "live_start", source: "example", profile: "test", revision: "rev", approved_cost_cents: "27" };
+  assert.equal((await post(web, "/evals", saved, { ...headers, Origin: "https://example.invalid" })).status, 403);
+  assert.equal((await post(web, "/evals", live, headers)).status, 400);
+  assert.equal((await post(web, "/evals", { op: "save" }, headers)).status, 404);
+  assert.deepEqual(await (await post(web, "/evals", saved, headers)).json(), { id: "run" });
+  assert.deepEqual(await (await post(web, "/evals", { ...live, confirmed: "yes" }, headers)).json(), { id: "live_start" });
+  const regrade = { op: "live_regrade", id: "a".repeat(32) };
+  assert.equal((await post(web, "/evals", { ...regrade, id: "bad" }, headers)).status, 400);
+  assert.deepEqual(await (await post(web, "/evals", regrade, headers)).json(), { id: regrade.id });
+  assert.equal((await post(web, "/evals", saved)).status, 303);
+});
+
+test("inline editing isolates saved results and rejects launches with a save header", async (t) => {
+  const dir = await mkdtemp("/tmp/explorer-eval-edit-");
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, "workbench.py"), `import sys, json
+request = json.load(sys.stdin)
+definition = {"id":"review","kind":"workflow","source":"source","expected_status":"failed","expected_result":{"message":"private"}}
+saved = dict(definition, revision="a"*64)
+if request == {"op":"list"}:
+    print(json.dumps({"sources":["source"],"definitions":[saved],"runs":[]}))
+else:
+    assert request == {"op":"save","definition":definition}
+    print(json.dumps(saved))
+`);
+  const web = await start({ EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
+  t.after(web.close);
+  const headers = { "X-Explorer-Evaluation": "save" };
+  const id = "a".repeat(64);
+  const path = web.origin + "/prototype/evaluations";
+  const data = await (await fetch(path)).json();
+  assert.deepEqual(data.sources, ["source"]);
+  assert.doesNotMatch(JSON.stringify(data), /private/);
+  assert.equal((await fetch(path + "?edit=" + "b".repeat(64))).status, 404);
+  const edit = await fetch(path + "?edit=" + id);
+  assert.equal(edit.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await edit.json(), { revision:id, expected_result:{message:"private"} });
+  const body = { op:"save", id:"review", kind:"workflow", source:"source", expected_status:"failed", expected_result:'{"message":"private"}' };
+  assert.equal((await post(web,"/evals",body,{...headers,Origin:"https://other.invalid"})).status,403);
+  assert.equal((await post(web,"/evals",{op:"run",revision:id},headers)).status,404);
+  assert.equal((await post(web,"/evals",{...body,expected_result:"{"},headers)).status,400);
+  assert.deepEqual(await (await post(web,"/evals",body,headers)).json(),{revision:id});
+  assert.equal((await post(web,"/evals",body)).status,303);
+  assert.deepEqual(web.daemon.mutations(), []);
+});

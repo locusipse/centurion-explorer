@@ -28,7 +28,7 @@ export function GateCard({ gate, interaction, root, offers }: {
   const decisions = interaction && offers?.has(gateGrant(gate)) ? gateDecisions(gate) : [];
   const steer = Boolean(interaction && offers?.has("steer"));
   return (
-    <div className="gate" data-gate={gate.name}>
+    <div className="gate" data-gate={gate.name} data-interaction={interaction?.id}>
       <h2>Gate {gate.name}</h2>
       <p>
         Run <a href={runUrl(run)}>{run}</a>

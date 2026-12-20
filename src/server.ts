@@ -1,7 +1,6 @@
-import { bundleComparison } from "./bundle-diff.js";
-import { dashboard } from "./dashboard.js";
-import { configuredEvalRunner, serveEvals } from "./evals.js";
-import { bundleList, bundlePage, bundleRunHistory, bundleUrl, catalog, definitionNames } from "./bundles.js";
+import { bundleComparison, comparisonData } from "./bundle-diff.js";
+import { configuredEvalRunner, evaluationHistory, serveEvals } from "./evals.js";
+import { bundleFile, bundleList, bundlePage, bundleRunHistory, bundleUrl, catalog, definitionNames } from "./bundles.js";
 import { availableOutputs, outputPage, readOutput } from "./output.js";
 import { artifacts, retainedBytes } from "./artifact.js";
 import { captureReasons, loadRecording, receiptDigest, sessionCall } from "./recording.js";
@@ -18,7 +17,7 @@ import { query, EngineError, failedOperation, type Detail, type RunPage } from "
 import { performance } from "node:perf_hooks";
 import { exportSettings, SpanKind, streamOpened, telemetry } from "./telemetry.js";
 import { measurementsPage } from "./measurements.js";
-import { layout, listing, detail, flowPage, statuses, isFinal } from "./pages.js";
+import { layout, listing, detail, statuses, isFinal } from "./pages.js";
 import { listTerminals, readTerminal, terminalId } from "./terminal.js";
 import { endedTerminalPage, terminalList, terminalPage } from "./terminal-view.js";
 
@@ -114,15 +113,18 @@ const actions = actionsEnabled(process.env);
  */
 const gateOffers = (wanted: boolean): Promise<ReadonlySet<string>> =>
   actions && wanted ? offeredGrants(local).catch(() => new Set<string>()) : Promise.resolve(new Set<string>());
+async function specOffers(view: Awaited<ReturnType<typeof collect>>) {
+  const versioned = view.spec?.state === "ok" && view.spec.history.conductors.some((each) => each.versions.length > 0);
+  return actions && versioned ? await offeredGrants(local, specOffer).catch(() => new Set<string>()) : new Set<string>();
+}
 const port = Number(process.env.PORT ?? 4317);
 const origin = policyPath ? loadPolicy(policyPath).origin : "http://127.0.0.1:" + port;
 const host = new URL(origin).host;
-const css = readFileSync(new URL("../src/style.css", import.meta.url));
+const css = readFileSync(new URL("./style.css", import.meta.url));
 const playerAssets = new Map([
-  ...(["js", "css"] as const).map(ext => ["/flow-ui." + ext, {
-    type: ext === "js" ? "text/javascript" : "text/css",
-    bytes: readFileSync(new URL("./flow-ui." + ext, import.meta.url)),
-  }] as const),
+  ["/workspace-fonts.css", {type:"text/css", bytes:readFileSync(new URL("./workspace-fonts.css",import.meta.url))}],
+  ["/workspace-shell.css", {type:"text/css", bytes:readFileSync(new URL("./workspace-shell.css",import.meta.url))}],
+  ["/workspace-shell.js", {type:"text/javascript", bytes:readFileSync(new URL("./workspace-shell.js",import.meta.url))}],
   ["/process-output.js", {type:"text/javascript", bytes:readFileSync(new URL("./process-output.js",import.meta.url))}],
   // The run page's streaming model turns (Centurion ADR-0116 section 10). Served always; it acts only on a page with the section.
   ["/turn-progress.js", {type:"text/javascript", bytes:readFileSync(new URL("./turn-progress.js",import.meta.url))}],
@@ -206,6 +208,9 @@ export const routes: readonly { name: string; template: string; pattern: RegExp;
   { name: "bundle comparison", template: "/bundles/:name/:version/compare", pattern: /^\/bundles\/[^/]+\/[1-9]\d*\/compare$/, example: "/bundles/b/1/compare" },
   { name: "bundle", template: "/bundles/:name/:version", pattern: /^\/bundles\/[^/]+\/[1-9]\d*$/, example: "/bundles/b/1" },
   { name: "bundle runs", template: "/bundles/:name/:version/runs", pattern: /^\/bundles\/[^/]+\/[1-9]\d*\/runs$/, example: "/bundles/b/1/runs" },
+  ...["prototype", "prototype.js", ...["data", "activity", "workspace", "decisions", "evidence", "workflows", "workflow", "evaluations"].map(name => "prototype/" + name)].map(name => ({
+    name, template: "/" + name, pattern: new RegExp("^/" + name.replace(".", "\\.") + "$"), example: "/" + name,
+  })),
   { name: "overview", template: "/", pattern: /^\/$/, example: "/" },
   { name: "runs", template: "/runs", pattern: /^\/runs$/, example: "/runs" },
   { name: "compare", template: "/compare", pattern: /^\/compare$/, example: "/compare" },
@@ -259,7 +264,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'none'; style-src 'self'; font-src data:; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   );
   if (
     req.headers.host !== host ||
@@ -315,6 +320,133 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       if (remaining <= 0) { res.writeHead(401).end(); return; }
       const lease = setTimeout(() => res.destroy(), remaining);
       res.once("close", () => clearTimeout(lease));
+    }
+    if (req.method === "GET") {
+      if (url.pathname === "/prototype/evaluations") {
+        if (!evalRunner) {
+          res.writeHead(404).end();
+          return;
+        }
+        try {
+          const history = await evaluationHistory(evalRunner, url.searchParams.get("edit"));
+          if (!history) { res.writeHead(404).end(); return; }
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(history));
+        } catch {
+          res.writeHead(503).end();
+        }
+        return;
+      }
+      if (url.pathname === "/prototype/workflow") {
+        const p = url.searchParams;
+        const name = p.get("name");
+        const version = Number(p.get("version"));
+        if (!name || !Number.isSafeInteger(version) || version < 1) {
+          res.writeHead(400).end();
+          return;
+        }
+        const file = p.get("file") ?? "entry";
+        const data = p.has("left")
+          ? await comparisonData(source.socket, source.scope, name, version, p)
+          : await bundleFile(source.socket, source.scope, name, version,
+              file.startsWith("module:") ? "module" : file,
+              file.startsWith("module:") ? file.slice(7) : null);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+          .end(JSON.stringify(data));
+        return;
+      }
+      if (url.pathname === "/prototype/workflows") {
+        const bundles = await catalog(source.socket, source.scope);
+        const versions = bundles?.map(({ name, version, published, definition_id }) => ({
+          name, version, published, history: Boolean(definition_id),
+        })) ?? null;
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ versions }));
+        return;
+      }
+      if (url.pathname === "/prototype/decisions") {
+        const run = url.searchParams.get("run");
+        if (!run) {
+          res.writeHead(400).end();
+          return;
+        }
+        const { decisions } = await import("./prototype-decisions.js");
+        const data = await decisions(source, run, gateOffers);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+          .end(JSON.stringify(data));
+        return;
+      }
+      if (url.pathname === "/prototype/evidence") {
+        const run = url.searchParams.get("run");
+        if (!run) {
+          res.writeHead(400).end();
+          return;
+        }
+        const { processEvidence } = await import("./prototype-evidence.js");
+        const evidence = await processEvidence(source, run);
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(evidence));
+        return;
+      }
+      if (url.pathname === "/prototype/workspace") {
+        const id = url.searchParams.get("run");
+        const path = url.searchParams.get("path");
+        if (!id || (path !== null && !pathShape(path))) {
+          res.writeHead(400).end();
+          return;
+        }
+        const { run } = await query<Detail>(source.socket, source.scope, "run.get", { run_id: id });
+        const live = liveServed(await servedOps(source));
+        res.setHeader("Content-Type", "application/json");
+        if (path !== null) {
+          if (!live) {
+            res.writeHead(404).end();
+            return;
+          }
+          const result = await readWorkspaceFile(source, run.id, path);
+          res.end(JSON.stringify(result));
+          return;
+        }
+        const [view, files] = await Promise.all([
+          collect(source, run),
+          live ? readTree(source, run.id) : undefined,
+        ]);
+        res.end(JSON.stringify({ ...view, files, offers: [...await specOffers(view)] }));
+        return;
+      }
+      if (url.pathname === "/prototype/activity") {
+        const run = url.searchParams.get("run");
+        const activity = url.searchParams.get("activity");
+        if (!run || !activity) {
+          res.writeHead(400).end();
+          return;
+        }
+        const { activityCalls } = await import("./prototype.js");
+        const calls = await activityCalls(source, run, activity);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+          .end(JSON.stringify(calls));
+        return;
+      }
+      if (url.pathname === "/prototype/data") {
+        const {liveRuns} = await import("./prototype.js");
+        const status = url.searchParams.get("status") || "all";
+        if (!statuses.includes(status)) {
+          res.writeHead(400).end();
+          return;
+        }
+        const result = await liveRuns(source, url.searchParams, status);
+        res.setHeader("Cache-Control", "no-store");
+        res.writeHead(200, {"Content-Type":"application/json"}).end(JSON.stringify({...result, evals: !!evalRunner, statuses}));
+        return;
+      }
+      const graph = /^\/runs\/([^/]+)\/flow$/.exec(url.pathname);
+      if (graph) {
+        await query<Detail>(source.socket, source.scope, "run.get", { run_id: decodeURIComponent(graph[1]) });
+      }
+      if (graph || (url.pathname === "/" && !url.search) || url.pathname === "/prototype" || url.pathname === "/prototype.js") {
+        const js = url.pathname.endsWith(".js");
+        const bytes = readFileSync(new URL(js ? "./prototype.js.bundle" : "./prototype.html", import.meta.url));
+        res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src data:; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");
+        res.writeHead(200, {"Content-Type": js ? "text/javascript" : "text/html; charset=utf-8"}).end(bytes);
+        return;
+      }
     }
     const { socket, scope, terminalSocket } = source;
     if (url.pathname === "/history.js") {
@@ -542,8 +674,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       const live: LivePart | undefined = liveServed(ops) ? { tree: await readTree(source, run.id, at), at } : undefined;
       const chosen = view.snapshots.state === "ok" ? select(view.snapshots.value, url.searchParams.get("run"), url.searchParams.get("key")) : undefined;
       // With the action route on, a recorded version offers drafting and sending a batch, and marking it ready, per grant.
-      const versioned = view.spec?.state === "ok" && view.spec.history.conductors.some((each) => each.versions.length > 0);
-      const offers = actions && versioned ? await offeredGrants(local, specOffer).catch(() => new Set<string>()) : new Set<string>();
+      const offers = await specOffers(view);
       res.end(workspacePage(view, chosen, offers, live));
       return;
     }
@@ -610,13 +741,6 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       ));
       return;
     }
-    const flow = /^\/runs\/([^/]+)\/flow$/.exec(url.pathname);
-    if (flow) {
-      const id = decodeURIComponent(flow[1]);
-      const detail = await query<Detail>(socket, scope, "run.get", {run_id: id});
-      res.end(flowPage(detail));
-      return;
-    }
     const history = /^\/runs\/([^/]+)\/events$/.exec(url.pathname);
     if (history) {
       const raw =
@@ -653,13 +777,6 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
     const bundle = /^\/bundles\/([^/]+)\/([1-9]\d*)$/.exec(url.pathname);
     if (bundle && Number.isSafeInteger(Number(bundle[2]))) {
       res.end(await bundlePage(socket, scope, decodeURIComponent(bundle[1]),Number(bundle[2]),url.searchParams.get("file") ?? "entry", url.searchParams.get("module")));
-      return;
-    }
-    if (url.pathname === "/" && !url.search) {
-      const [page,names] = await Promise.all([
-        query<RunPage>(socket,scope,"run.list",{status:"all",limit:50}), definitionNames(socket,scope)
-      ]);
-      res.end(dashboard(page,names));
       return;
     }
     const bundleRuns = /^\/bundles\/([^/]+)\/([1-9]\d*)\/runs$/.exec(url.pathname);
@@ -773,5 +890,5 @@ if (main) {
 if (main)
   // A batch's review page is a GET whose query carries the drafted comments, up to 192 KiB (Explorer ADR 0001 sections 3-4).
   createServer({ maxHeaderSize: 256 * 1024 }, serve).listen(port, "127.0.0.1", () =>
-    console.log("Centurion Explorer at " + origin + "/runs"),
+    console.log("Centurion Explorer at " + origin + "/"),
   );

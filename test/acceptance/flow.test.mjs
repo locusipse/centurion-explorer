@@ -31,27 +31,29 @@ for (const reducedMotion of [false, true])
             page.waitForNavigation(),
             page.click('a[href$="/flow"]'),
           ]);
-          await page.waitForSelector(".stage-button .pulsing");
-          const waiting = await page.$(".stage-button:has(.pulsing)");
-          await waiting.click();
-          await page.waitForFunction(() =>
-            document
-              .querySelector(".stage-inspector")
-              ?.textContent.includes("review-report"),
+          const wait = (selector) =>
+            page.waitForSelector("#host >>> " + selector);
+          await (await wait(".card.Waiting")).click();
+          assert.match(
+            await page.$eval("#host >>> #inspect", (n) => n.textContent),
+            /review-report/,
           );
           assert.equal(
             await page.$eval(
-              ".stage-button .pulsing",
-              (el) => getComputedStyle(el, "::before").animationName,
+              "#host >>> .card.Waiting .cardfoot svg",
+              (n) => getComputedStyle(n).animationName,
             ),
-            reducedMotion ? "none" : "stage-pulse",
+            reducedMotion ? "none" : "pending-stage",
           );
+          assert.ok(await wait(".world path[marker-end]"));
+          await (await wait('[data-act="view:Decisions"]')).click();
           await page.waitForFunction(() =>
             document
-              .querySelector(".stage-inspector")
-              .innerText.includes("Publish the report"),
+              .querySelector("#host")
+              .shadowRoot.querySelector(".decisions")
+              ?.textContent.includes("Publish the report"),
           );
-          assert.ok(await page.$(".react-flow__edge-path"));
+          await (await wait('[data-act="view:Graph"]')).click();
           if (!reducedMotion && process.env.EXPLORER_SCREENSHOT_DIR) {
             await mkdir(process.env.EXPLORER_SCREENSHOT_DIR, {
               recursive: true,
@@ -64,26 +66,21 @@ for (const reducedMotion of [false, true])
             run_id: id,
           });
           await cli("interaction", "answer", interactions[0].id, "approve");
-          await page.waitForFunction(
-            () =>
-              document.querySelector(".flow-caption strong").textContent ===
-              "Finished",
-          );
+          await wait(".card.Answered");
           assert.match(
-            await page.$eval(".stage-inspector", (el) => el.textContent),
+            await page.$eval("#host >>> #inspect", (el) => el.textContent),
             /Answered/,
           );
-          assert.equal(await page.$(".stage-button .pulsing"), null);
-          await page.click('button[aria-label="Close stage details"]');
-          assert.equal(await page.$(".stage-inspector"), null);
-          await page.goto(path + "/flow");
-          await page.waitForFunction(
-            () =>
-              document.querySelector(".flow-caption strong")?.textContent ===
-              "Finished",
-          );
+          assert.equal(await page.$("#host >>> .card.Waiting"), null);
+          await page.click('#host >>> [aria-label="Close inspector"]');
           assert.equal(
-            await page.$$eval(".stage-button", (els) => els.length),
+            await page.$eval("#host >>> #inspect", (el) => el.hidden),
+            true,
+          );
+          await page.goto(path + "/flow");
+          await wait(".card.Answered");
+          assert.equal(
+            await page.$$eval("#host >>> #outline .stage", (els) => els.length),
             4,
           );
         },

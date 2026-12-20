@@ -121,7 +121,7 @@ test("HTML and shell metacharacters in paths, labels and diffs stay inert text",
   const evil = "<img src=x onerror=alert(1)>$(touch /tmp/pwn);`id`'\"&";
   const out = html({ files: [{ path: evil, status: "M", added: 1, removed: 1 }], diff: "+" + evil + "\n-" + evil + "\n", label: evil });
   assert.doesNotMatch(out, /<img/);
-  assert.doesNotMatch(out, /<script/);
+  assert.deepEqual(out.match(/<script[^>]*>/gi), ['<script type="module" src="/workspace-shell.js">']);
   assert.ok(out.includes("&lt;img src=x onerror=alert(1)&gt;$(touch /tmp/pwn);`id`"));
   assert.doesNotMatch(out, /href="[^"]*javascript:/);
 });
@@ -381,7 +381,8 @@ test("a stored spec shows its numbered lines, each answered comment on its line 
   assert.match(out, /<strong>Answered<\/strong> in revision 2\. Measured\./);
   assert.match(out, /2 comments from <span class="mono">alice<\/span> \(person, as claimed/);
   assert.match(out, /Stale pin: this comment was made on revision 1/);
-  assert.doesNotMatch(out, /<form|<button|<input|<textarea/);
+  assert.doesNotMatch(out, /<form|<input|<textarea/);
+  assert.deepEqual(out.match(/<button[^>]*>/gi), ['<button class="tool" aria-controls="nav" aria-label="Toggle navigation">']);
 });
 
 test("comments on the version shown sit on their lines, with no stale flag", () => {
@@ -520,10 +521,10 @@ test("hostile markup in the spec, comments and answers stays inert text", () => 
     ]),
   );
   assert.doesNotMatch(out, /<img/);
-  assert.doesNotMatch(out, /<script/);
+  assert.deepEqual(out.match(/<script[^>]*>/gi), ['<script type="module" src="/workspace-shell.js">']);
   assert.ok(out.includes("&lt;img src=x onerror=alert(1)&gt;$(touch /tmp/pwn);`id`"));
   assert.ok(out.includes('class="mono spec-line">[answers approve reject revise]</td>'), "a marker in the spec is a line of text");
-  assert.doesNotMatch(out, /<form|<button/);
+  assert.doesNotMatch(out.replace(/<button class="tool" aria-controls="nav" aria-label="Toggle navigation">/, ""), /<form|<button/i);
 });
 
 test("an unconfigured store, a failed read and an empty record each have their say", () => {

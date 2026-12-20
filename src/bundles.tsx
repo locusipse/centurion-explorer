@@ -101,7 +101,7 @@ export function bundleList(bundles: Bundle[] | null) {
     "bundles",
   );
 }
-export async function bundlePage(
+export async function bundleFile(
   socket: string,
   scope: string,
   name: string,
@@ -145,7 +145,8 @@ export async function bundlePage(
   ];
   const selected = files.find(
     (f) => f.id === file && (!module || ("module" in f && f.module === module)),
-  )!;
+  );
+  if (!selected) throw new EngineError("not_found", "Unknown bundle file");
   const metadata = {
     name: b.name,
     version: b.version,
@@ -160,6 +161,19 @@ export async function bundlePage(
       : file === "contract"
         ? JSON.stringify(b.input_contract, null, 2)
         : frozen?.source;
+  return { metadata, files, selected, source, digest: selected.language === "Lua" ? frozen?.sha256 : undefined, available: !!frozen };
+}
+
+export async function bundlePage(
+  socket: string,
+  scope: string,
+  name: string,
+  version: number,
+  file: string,
+  module: string | null,
+) {
+  const { metadata: b, files, selected, source, digest, available } =
+    await bundleFile(socket, scope, name, version, file, module);
   return layout(
     b.name,
     <>
@@ -169,7 +183,7 @@ export async function bundlePage(
         Version {b.version} · {b.published ? "Published" : "Installed"}
         {b.definition_id && <> · <a href={bundleUrl(b) + "/runs"}>View runs</a></>}
       </p>
-      {frozen && <p><a href={bundleUrl(b) + "/compare"}>Compare versions →</a></p>}
+      {available && <p><a href={bundleUrl(b) + "/compare"}>Compare versions →</a></p>}
       <div className="bundle-browser">
         <nav aria-label="Bundle contents">
           <h2>Contents</h2>
@@ -210,8 +224,8 @@ export async function bundlePage(
               language={selected.language === "Lua" ? "lua" : "json"}
             />
           )}
-          {frozen && selected.language === "Lua" && (
-            <small className="digest">SHA-256 {frozen.sha256}</small>
+          {digest && (
+            <small className="digest">SHA-256 {digest}</small>
           )}
         </section>
       </div>

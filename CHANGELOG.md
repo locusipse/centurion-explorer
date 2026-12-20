@@ -4,6 +4,10 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- Explorer opens in the D3 workspace. History, bundles, recordings and other
+  tools share its navigation. Existing graph and `/prototype` links still work.
+  The separate dashboard, React Flow renderer and UI toggle have been removed.
+
 - A running model turn is shown under its call (change P-146, Centurion
   ADR-0123). The activity logs page opens a running `turn.call` and shows its text so
   far, its tool uses with their targets and status, and its usage, polled

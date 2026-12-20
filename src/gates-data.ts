@@ -96,11 +96,13 @@ export function parseGates(text: string, root: string): RecordedGate[] {
  * Reads the gates the store holds for a root run. `root` must come from a scoped `run.get` of the same request. Anything
  * but `ok` carries no gates.
  */
-export function readGates(config: CliConfig | undefined, root: string, now?: () => number): Promise<CliRead<RecordedGate[]>> {
+export function readGates(config: CliConfig | undefined, root: string, now?: () => number, owner?: Run): Promise<CliRead<RecordedGate[]>> {
   return readCli(
     config,
     {
       command: ["gate", "list"],
+      // A new pending interaction must never reuse the previous gate's store response.
+      revision: owner && JSON.stringify([owner.id, owner.last_event_sequence]),
       subject: root,
       flags: ["--json", "--recorded"],
       format: "centurion.gates.v1",
@@ -156,7 +158,7 @@ const isFinal = (status: string | undefined) => status !== undefined && final.ha
  * unless its run has finished. A tree that cannot be read leaves the gates it cannot join out of the list rather than hide the page.
  */
 export async function treeGates(source: Source, run: Run, own: Pending[]): Promise<GatesView> {
-  const read = await readGates(source.centurion, run.root_run_id);
+  const read = await readGates(source.centurion, run.root_run_id, undefined, run);
   if (read.state !== "ok") return read;
   const open = read.value.filter((gate) => gate.status === "open");
   if (!open.length) return { state: "ok", views: [] };
@@ -188,7 +190,7 @@ export async function treeGates(source: Source, run: Run, own: Pending[]): Promi
 
 /** The gates of the opened run's own questions, for the stage panel: the open gates of its root joined with this run's questions. */
 export async function runGates(source: Source, run: Run, own: Pending[]): Promise<Map<string, Gate>> {
-  const read = await readGates(source.centurion, run.root_run_id);
+  const read = await readGates(source.centurion, run.root_run_id, undefined, run);
   const found = new Map<string, Gate>();
   if (read.state !== "ok") return found;
   const open = read.value.filter((gate) => gate.status === "open");

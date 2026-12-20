@@ -4,7 +4,7 @@ import { isAbsolute } from "node:path";
 
 import { layout } from "./pages.js";
 import {
-  LiveEvals, LiveJobDetail, liveJobUrl, liveStartRequest,
+  LiveEvals, LiveJobDetail, canRegrade, liveWalkthroughDigest, liveJobUrl, liveStartRequest,
   type Check, type EvalReport, type LiveJob, type LiveSource,
 } from "./live-evals.js";
 import { liveWalkthrough } from "./eval-walkthrough.js";
@@ -58,6 +58,45 @@ function invoke<T>(runner: Runner, request: object) {
     process.stdin?.on("error", () => {});
     process.stdin?.end(JSON.stringify(request));
   });
+}
+
+// Keep expected payloads, raw evidence and local workbench paths out of the prototype.
+export async function evaluationHistory(runner: Runner, edit: string | null = null) {
+  const { runs, sources = [], definitions = [], live_sources = [], live_jobs = [] } = await invoke<Dashboard>(runner, { op: "list" });
+  if (edit !== null) {
+    const selected = definitions.find(d => d.revision === edit);
+    return selected && /^[a-f0-9]{64}$/.test(edit)
+      ? { revision: selected.revision, expected_result: selected.expected_result } : undefined;
+  }
+  const history = runs.map(({ id, started_at, definition, report }) => ({
+    id, started_at, name: definition.id, revision: definition.revision,
+    status: report.status, grader: report.grader_version, profile: report.profile,
+    stages: Object.entries(report.stages).map(([name, stage]) => ({
+      name, status: stage.status,
+      checks: Object.entries(stage.checks).map(([name, check]) => ({
+        name, status: check.status, detail: check.detail,
+        ...(name === "workflow_status" && typeof check.expected === "string" && typeof check.actual === "string"
+          ? { expected: check.expected, actual: check.actual } : {}),
+        overlap_ns: check.overlap_ns, minimum_ms: check.minimum_ms,
+      })),
+    })),
+  }));
+  return {
+    sources, runs: history,
+    jobs: live_jobs.map(job => {
+      const { id, source, revision, profile, state, stage, created_at, updated_at,
+        estimated_cost_cents, approved_cost_cents, minimum_overlap_ms, run_ids, case_sha256, report } = job;
+      return {
+        canRegrade: canRegrade(job), walkthrough: !!liveWalkthroughDigest(job),
+        id, source, revision, profile, state, stage, created_at, updated_at, estimated_cost_cents, approved_cost_cents,
+        minimum_overlap_ms, run_ids, case_sha256, verdict: report?.status,
+      };
+    }),
+    definitions: definitions.map(({ id, revision, source, kind, expected_status, expected_result, minimum_overlap_ms }) =>
+      ({ id, revision, source, kind, expected_status, checks_result: expected_result !== undefined, minimum_overlap_ms })),
+    live: live_sources.map(({ id, label, revision, profile, case_sha256, estimated_cost_cents, approved_cost_cents, minimum_overlap_ms }) =>
+      ({ id, label, revision, profile, case_sha256, estimated_cost_cents, approved_cost_cents, minimum_overlap_ms })),
+  };
 }
 
 function flatten(report: EvalReport): Map<string, Check> {
@@ -287,6 +326,15 @@ export async function serveEvals(
   try {
     const input = await formData(req);
     const op = input.get("op");
+    const intent = req.headers["x-explorer-evaluation"];
+    const prototype = intent !== undefined;
+    const allowed = intent === "save" ? op === "save" :
+      intent === "launch" && (op === "run" || op === "live_start" || op === "live_regrade");
+    if (prototype && !allowed) {
+      res.writeHead(404).end();
+      return;
+    }
+    let launchId: string | undefined;
     let location: string;
     if (op === "save") {
       const kind = input.get("kind");
@@ -298,20 +346,33 @@ export async function serveEvals(
             ...(raw ? { expected_result: JSON.parse(raw) } : {}) } : {}),
       };
       const saved = await invoke<Definition>(runner, { op, definition });
+      if (prototype) {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+          .end(JSON.stringify({ revision: saved.revision }));
+        return;
+      }
       location = "/evals?edit=" + encodeURIComponent(saved.revision);
     } else if (op === "run") {
       const result = await invoke<Run>(runner, { op, revision: input.get("revision") });
+      launchId = result.id;
       location = "/evals?run=" + encodeURIComponent(result.id) + "#eval-run-" + encodeURIComponent(result.id);
     } else if (op === "live_start") {
       const job = await invoke<LiveJob>(runner, liveStartRequest(input));
+      launchId = job.id;
       location = liveJobUrl(job.id);
     } else if (op === "live_regrade") {
       const id = input.get("id");
       if (!id || !/^[a-f0-9]{32}$/.test(id)) throw Error("Unknown live eval job.");
       const job = await invoke<LiveJob>(runner, { op, id });
+      launchId = job.id;
       location = liveJobUrl(job.id);
     } else {
       throw Error("Unknown eval operation.");
+    }
+    if (prototype) {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+        .end(JSON.stringify({ id: launchId }));
+      return;
     }
     res.writeHead(303, { Location: location }).end();
   } catch (error) {
