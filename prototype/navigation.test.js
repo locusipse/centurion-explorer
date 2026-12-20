@@ -1496,6 +1496,10 @@ test("active evaluation jobs poll status, load a finished verdict once and link 
   await until(() => q(".results h2")?.textContent.includes("graded"));
   assert.match(w.location.hash, /evaluation=aaaa/);
   assert(!w.location.hash.includes("job="));
+  q("[data-evidence]").click();
+  await until(() => q("[data-report]"));
+  assert.match(w.location.hash, /job=aaaa/);
+  assert.equal(polls, 1);
 });
 
 test("interrupted job links never open an unavailable report", async (t) => {
@@ -1526,4 +1530,49 @@ test("interrupted job links never open an unavailable report", async (t) => {
   assert(
     q(".evaluations .results a").href.endsWith("evals?job=missing-report"),
   );
+});
+
+test("regrading submits only the job ID once and refreshes the walkthrough link", async (t) => {
+  const id = "b".repeat(32),
+    posts = [];
+  const { w, q, mount, until } = viewer(
+    t,
+    "#view=Evaluations&job=" + id,
+    (_, path) =>
+      path === "/prototype/evaluations"
+        ? {
+            runs: [],
+            jobs: [
+              {
+                id,
+                source: "test",
+                state: "finished",
+                verdict: posts.length ? "pass" : "incomplete",
+                canRegrade: !posts.length,
+                walkthrough: !!posts.length,
+              },
+            ],
+          }
+        : { data: [run("kid")], evals: true },
+  );
+  const read = w.fetch;
+  w.fetch = async (url, opts) => {
+    if (opts?.method !== "POST") return read(url, opts);
+    posts.push(Object.fromEntries(opts.body));
+    return { ok: true, json: async () => ({ id }) };
+  };
+  t.after(mount());
+  await until(() => q(".results .controls button"));
+  assert(!q('a[href*="format=walkthrough"]'));
+  const button = q(".results .controls button");
+  button.click();
+  button.click();
+  await until(() => q('a[href*="format=walkthrough"]'));
+  assert(
+    q('a[href*="format=walkthrough"]').href.endsWith(
+      "evals?job=" + id + "&format=walkthrough",
+    ),
+  );
+  assert.deepEqual(posts, [{ op: "live_regrade", id }]);
+  assert(!q(".results .controls button"));
 });

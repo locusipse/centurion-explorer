@@ -745,13 +745,16 @@ test("prototype evaluation history lists only report fields and never launches j
   await writeFile(join(dir, "workbench.py"), `import sys, json
 assert json.load(sys.stdin) == {"op":"list"}
 check = {"status":"fail","expected":"completed","actual":"failed","quote":"private"}
-print(json.dumps({"runs":[{"id":"result","started_at":"2026-01-01","definition":{"id":"spec","revision":"rev","expected_result":"private"},"report":{"status":"fail","grader_version":1,"stages":{"test":{"status":"fail","checks":{"workflow_status":check}}}}}],"live_jobs":[{"evidence_path":"private"}]}))
+job = {"state":"finished","evidence_path":"private","run_ids":{"ordered":"first","parallel":"second"},
+       "report":{"status":"incomplete","stages":{"explorer":{"checks":{"walkthrough":{"status":"pass","sha256":"b"*64}}}}}}
+print(json.dumps({"runs":[{"id":"result","started_at":"2026-01-01","definition":{"id":"spec","revision":"rev","expected_result":"private"},"report":{"status":"fail","grader_version":1,"stages":{"test":{"status":"fail","checks":{"workflow_status":check}}}}}],"live_jobs":[job,dict(job,state="running"),dict(job,run_ids={})]}))
 `);
   const web = await start({ EXPLORER_PROTOTYPE: "1", EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
   t.after(web.close);
   const path = "/prototype/evaluations";
   const data = await (await fetch(web.origin + path)).json();
   assert.doesNotMatch(JSON.stringify(data), /private/);
+  assert.deepEqual(data.jobs.map(j => [j.canRegrade, j.walkthrough]), [[true, true], [false, false], [false, true]]);
   assert.deepEqual(data.runs[0].stages[0].checks[0], { name: "workflow_status", status: "fail", expected: "completed", actual: "failed" });
   assert.equal((await post(web, path, { op: "run" })).status, 405);
   assert.deepEqual(web.daemon.mutations(), []);
@@ -762,6 +765,10 @@ test("prototype launches reuse the local eval route and enforce origin and live 
   t.after(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, "workbench.py"), `import sys, json
 request = json.load(sys.stdin)
+if request["op"] == "live_regrade":
+    assert request == {"op":"live_regrade","id":"a"*32}
+    print(json.dumps({"id":request["id"]}))
+    sys.exit()
 if request["op"] == "live_start":
     assert request["confirmed"] is True and request["approved_cost_cents"] == 27
 else:
@@ -778,5 +785,8 @@ print(json.dumps({"id":request["op"]}))
   assert.equal((await post(web, "/evals", { op: "save" }, headers)).status, 404);
   assert.deepEqual(await (await post(web, "/evals", saved, headers)).json(), { id: "run" });
   assert.deepEqual(await (await post(web, "/evals", { ...live, confirmed: "yes" }, headers)).json(), { id: "live_start" });
+  const regrade = { op: "live_regrade", id: "a".repeat(32) };
+  assert.equal((await post(web, "/evals", { ...regrade, id: "bad" }, headers)).status, 400);
+  assert.deepEqual(await (await post(web, "/evals", regrade, headers)).json(), { id: regrade.id });
   assert.equal((await post(web, "/evals", saved)).status, 303);
 });

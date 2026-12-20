@@ -60,7 +60,7 @@ export function liveJob(
   ];
   if (job.minimum_overlap_ms != null)
     fields.push(["Minimum overlap", job.minimum_overlap_ms + " ms"]);
-  host.innerHTML = `<h2>${esc(job.source)}</h2><div role="status"></div><div class="controls">${hasReport ? `<button class="border" data-report>Open report · ${esc(job.verdict)}</button>` : ""}${destination(path, "Full job details")}</div>
+  host.innerHTML = `<h2>${esc(job.source)}</h2><div role="status"></div><div class="controls">${hasReport ? `<button class="border" data-report>Open report · ${esc(job.verdict)}</button>` : ""}${job.walkthrough ? destination(path + "&format=walkthrough", "Download walkthrough") : ""}${destination(path, "Full job details")}</div>
  <table aria-label="Live evaluation job"><tbody>${fields
    .filter(([, v]) => v != null)
    .map(
@@ -81,7 +81,43 @@ export function liveJob(
     ${!active(value) && job.verdict ? `<p>Verdict · ${esc(job.verdict)}</p>` : ""}`;
   }
   display(job);
-  if (!active(job)) return;
+  if (!active(job)) {
+    if (job.canRegrade) {
+      const button = document.createElement("button");
+      button.className = "border";
+      button.textContent = "Regrade retained evidence";
+      host.querySelector(".controls").append(button);
+      status.insertAdjacentHTML(
+        "beforeend",
+        "<p>Regrading checks the saved attempts without starting another live run.</p>",
+      );
+      button.onclick = async () => {
+        if (button.disabled || !button.isConnected) return;
+        button.disabled = true;
+        button.textContent = "Requesting regrade…";
+        try {
+          const response = await fetch(api + "evals", {
+            method: "POST",
+            redirect: "error",
+            cache: "no-store",
+            headers: { "X-Explorer-Evaluation": "launch" },
+            body: new URLSearchParams({ op: "live_regrade", id: job.id }),
+            signal: AbortSignal.timeout(70000),
+          });
+          if (!response.ok || (await response.json()).id !== job.id)
+            throw Error();
+          if (button.isConnected && !signal.aborted) reload();
+        } catch {
+          button.remove();
+          status.insertAdjacentHTML(
+            "beforeend",
+            '<p role="alert">Could not confirm the regrade. Refresh to check the job.</p>',
+          );
+        }
+      };
+    }
+    return;
+  }
   const controller = new AbortController();
   let timer;
   const visible = () =>

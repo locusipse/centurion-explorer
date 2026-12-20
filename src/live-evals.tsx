@@ -61,6 +61,11 @@ export function liveJobActive(job: LiveJob): boolean {
   return job.state === "queued" || job.state === "running";
 }
 
+export function canRegrade(job: LiveJob): boolean {
+  return !liveJobActive(job) && job.report?.status === "incomplete" &&
+    !!job.run_ids?.ordered && !!job.run_ids?.parallel;
+}
+
 export function liveWalkthroughDigest(job: LiveJob): string | undefined {
   const check = job.report?.stages.explorer?.checks.walkthrough;
   if (job.state === "finished" && check?.status === "pass" && check.sha256 && /^[a-f0-9]{64}$/.test(check.sha256))
@@ -154,8 +159,7 @@ export function LiveJobDetail({ job, children }: { job: LiveJob; children?: Reac
     </dl>
     {liveWalkthroughDigest(job) && <p><a href={liveJobUrl(job.id) + "&format=walkthrough"}>Download walkthrough</a></p>}
     {job.error && <p role="alert">{job.error}</p>}
-    {!liveJobActive(job) && job.report?.status === "incomplete" &&
-      job.run_ids?.ordered && job.run_ids?.parallel &&
+    {canRegrade(job) &&
       <form method="post" action="/evals" className="eval-live-regrade">
         <input type="hidden" name="op" value="live_regrade" />
         <input type="hidden" name="id" value={job.id} />

@@ -4,7 +4,7 @@ import { isAbsolute } from "node:path";
 
 import { layout } from "./pages.js";
 import {
-  LiveEvals, LiveJobDetail, liveJobUrl, liveStartRequest,
+  LiveEvals, LiveJobDetail, canRegrade, liveWalkthroughDigest, liveJobUrl, liveStartRequest,
   type Check, type EvalReport, type LiveJob, type LiveSource,
 } from "./live-evals.js";
 import { liveWalkthrough } from "./eval-walkthrough.js";
@@ -78,11 +78,15 @@ export async function evaluationHistory(runner: Runner) {
   }));
   return {
     runs: history,
-    jobs: live_jobs.map(({ id, source, revision, profile, state, stage, created_at, updated_at,
-      estimated_cost_cents, approved_cost_cents, minimum_overlap_ms, run_ids, case_sha256, report }) => ({
-      id, source, revision, profile, state, stage, created_at, updated_at, estimated_cost_cents, approved_cost_cents,
-      minimum_overlap_ms, run_ids, case_sha256, verdict: report?.status,
-    })),
+    jobs: live_jobs.map(job => {
+      const { id, source, revision, profile, state, stage, created_at, updated_at,
+        estimated_cost_cents, approved_cost_cents, minimum_overlap_ms, run_ids, case_sha256, report } = job;
+      return {
+        canRegrade: canRegrade(job), walkthrough: !!liveWalkthroughDigest(job),
+        id, source, revision, profile, state, stage, created_at, updated_at, estimated_cost_cents, approved_cost_cents,
+        minimum_overlap_ms, run_ids, case_sha256, verdict: report?.status,
+      };
+    }),
     definitions: definitions.map(({ id, revision, source, kind, expected_status, expected_result, minimum_overlap_ms }) =>
       ({ id, revision, source, kind, expected_status, checks_result: expected_result !== undefined, minimum_overlap_ms })),
     live: live_sources.map(({ id, label, revision, profile, case_sha256, estimated_cost_cents, approved_cost_cents, minimum_overlap_ms }) =>
@@ -318,7 +322,7 @@ export async function serveEvals(
     const input = await formData(req);
     const op = input.get("op");
     const prototype = req.headers["x-explorer-evaluation"] === "launch";
-    if (prototype && (process.env.EXPLORER_PROTOTYPE !== "1" || (op !== "run" && op !== "live_start"))) {
+    if (prototype && (process.env.EXPLORER_PROTOTYPE !== "1" || (op !== "run" && op !== "live_start" && op !== "live_regrade"))) {
       res.writeHead(404).end();
       return;
     }
@@ -347,6 +351,7 @@ export async function serveEvals(
       const id = input.get("id");
       if (!id || !/^[a-f0-9]{32}$/.test(id)) throw Error("Unknown live eval job.");
       const job = await invoke<LiveJob>(runner, { op, id });
+      launchId = job.id;
       location = liveJobUrl(job.id);
     } else {
       throw Error("Unknown eval operation.");

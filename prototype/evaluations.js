@@ -56,6 +56,14 @@ export function evaluations(
       results.innerHTML = run
         ? report(run)
         : "<p>Evaluation unavailable. Return to all evaluations to choose another record.</p>";
+      if (run && jobs.some((job) => job.id === run.id)) {
+        const evidence = document.createElement("button");
+        evidence.className = "border";
+        evidence.dataset.evidence = "";
+        evidence.textContent = "View live job and evidence";
+        evidence.onclick = () => open(null, null, run.id);
+        results.prepend(evidence);
+      }
       if (run && runs.length > 1) addCompare(run);
       return;
     }

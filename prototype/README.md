@@ -85,3 +85,5 @@ With a local Workbench configured through `EXPLORER_EVAL_WORKBENCH` and `EXPLORE
 ### Live evaluation jobs
 
 Select a live job in Evaluations, or open `#view=Evaluations&job=<id>`. The detail view checks queued and running jobs every three seconds while the page is visible. Leaving the view stops polling without stopping the job. Refresh resumes updates after a failed poll. Open report links to the matching graded run when available. Full job details opens the existing Workbench controls.
+
+For incomplete jobs with both run IDs, **Regrade retained evidence** asks Workbench to check the saved attempts and recover missing capture evidence without launching another model run. An independent spec review may still be required. **Download walkthrough** appears after the walkthrough check passes. Explorer verifies the file against the recorded digest before serving it.
