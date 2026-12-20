@@ -738,3 +738,45 @@ test("prototype spec offers, pinned quotes and latest-only confirmation respect 
   assert.equal((await send(review.confirmation, "confirm")).status, 200);
   assert.deepEqual(web.daemon.mutations()[0].args.comments, review.comments);
 });
+
+test("prototype evaluation history lists only report fields and never launches jobs", async (t) => {
+  const dir = await mkdtemp("/tmp/explorer-eval-history-");
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, "workbench.py"), `import sys, json
+assert json.load(sys.stdin) == {"op":"list"}
+check = {"status":"fail","expected":"completed","actual":"failed","quote":"private"}
+print(json.dumps({"runs":[{"id":"result","started_at":"2026-01-01","definition":{"id":"spec","revision":"rev","expected_result":"private"},"report":{"status":"fail","grader_version":1,"stages":{"test":{"status":"fail","checks":{"workflow_status":check}}}}}],"live_jobs":[{"evidence_path":"private"}]}))
+`);
+  const web = await start({ EXPLORER_PROTOTYPE: "1", EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
+  t.after(web.close);
+  const path = "/prototype/evaluations";
+  const data = await (await fetch(web.origin + path)).json();
+  assert.doesNotMatch(JSON.stringify(data), /private/);
+  assert.deepEqual(data.runs[0].stages[0].checks[0], { name: "workflow_status", status: "fail", expected: "completed", actual: "failed" });
+  assert.equal((await post(web, path, { op: "run" })).status, 405);
+  assert.deepEqual(web.daemon.mutations(), []);
+});
+
+test("prototype launches reuse the local eval route and enforce origin and live budget approval", async (t) => {
+  const dir = await mkdtemp("/tmp/explorer-eval-launch-");
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, "workbench.py"), `import sys, json
+request = json.load(sys.stdin)
+if request["op"] == "live_start":
+    assert request["confirmed"] is True and request["approved_cost_cents"] == 27
+else:
+    assert request == {"op":"run","revision":"saved"}
+print(json.dumps({"id":request["op"]}))
+`);
+  const web = await start({ EXPLORER_PROTOTYPE: "1", EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
+  t.after(web.close);
+  const headers = { "X-Explorer-Evaluation": "launch" };
+  const saved = { op: "run", revision: "saved" };
+  const live = { op: "live_start", source: "example", profile: "test", revision: "rev", approved_cost_cents: "27" };
+  assert.equal((await post(web, "/evals", saved, { ...headers, Origin: "https://example.invalid" })).status, 403);
+  assert.equal((await post(web, "/evals", live, headers)).status, 400);
+  assert.equal((await post(web, "/evals", { op: "save" }, headers)).status, 404);
+  assert.deepEqual(await (await post(web, "/evals", saved, headers)).json(), { id: "run" });
+  assert.deepEqual(await (await post(web, "/evals", { ...live, confirmed: "yes" }, headers)).json(), { id: "live_start" });
+  assert.equal((await post(web, "/evals", saved)).status, 303);
+});

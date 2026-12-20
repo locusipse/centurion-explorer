@@ -1292,3 +1292,142 @@ test("an unavailable base is never substituted with a revision by another writer
   q(".spec-compare [data-close]").click();
   assert(!q(".reader").hidden);
 });
+
+test("evaluation history filters, opens exact checks, and restores the query on Back", async (t) => {
+  const { w, q, mount, until, click } = viewer(
+    t,
+    "#view=Evaluations",
+    (_, path) =>
+      path === "/prototype/evaluations"
+        ? {
+            runs: ["pass", "fail"].map((status) => ({
+              id: "id-" + status,
+              status,
+              started_at: "2026-01-01",
+              name: "<img>",
+              revision: "rev",
+              grader: 1,
+              stages: [
+                {
+                  name: "workflow",
+                  status,
+                  checks: [
+                    {
+                      name: "workflow_status",
+                      status,
+                      expected: "completed",
+                      actual: "failed",
+                      detail: "<script>",
+                    },
+                  ],
+                },
+              ],
+            })),
+          }
+        : { data: [run("kid")], evals: true },
+  );
+  t.after(mount());
+  await until(() => q(".evaluations .openrun"));
+  const input = q(".evaluations input");
+  input.value = "fail";
+  input.dispatchEvent(new w.Event("input"));
+  q(".evaluations .openrun").click();
+  await until(() => q(".evaluations .check"));
+  assert.match(w.location.hash, /evaluation=id-fail/);
+  assert.match(q(".check").textContent, /Expected completed · Observed failed/);
+  assert(!q(".evaluations img,.evaluations script"));
+  click("back");
+  await until(() => q(".evaluations .openrun"));
+  assert.equal(q(".evaluations input").value, "fail");
+});
+
+test("evaluation comparisons align by stage and check, show missing results, and swap exact IDs", async (t) => {
+  const runs = ["old", "new"].map((id, i) => ({
+    id,
+    name: "<name>",
+    revision: id,
+    started_at: "2026-01-01",
+    status: i ? "fail" : "pass",
+    stages: [
+      {
+        name: "stage",
+        status: "pass",
+        checks: [
+          { name: "check", status: i ? "fail" : "pass", detail: "<img>" },
+          ...(i ? [] : [{ name: "extra", status: "pass" }]),
+        ],
+      },
+    ],
+  }));
+  const { w, q, mount, until } = viewer(
+    t,
+    "#view=Evaluations&evaluation=new&baseline=old",
+    (_, path) =>
+      path === "/prototype/evaluations"
+        ? { runs }
+        : { data: [run("kid")], evals: true },
+  );
+  t.after(mount());
+  await until(() => q(".evaluations table"));
+  assert.equal(q(".evaluations table").querySelectorAll(".changed").length, 2);
+  assert.match(q("table").textContent, /Missing/);
+  assert(!q("table img"));
+  q("[data-swap]").click();
+  await until(() => q(".evaluations table"));
+  assert.match(w.location.hash, /evaluation=old&baseline=new/);
+  assert.match(q("tr.changed").textContent, /fail.*pass/s);
+});
+
+test("live evaluation approval resets on selection change, cancel is inert, and launch posts once", async (t) => {
+  const live = ["one", "two"].map((id) => ({
+    id,
+    label: id,
+    profile: "test",
+    revision: id,
+    case_sha256: { ordered: "abc", parallel: "def" },
+    estimated_cost_cents: 12,
+    approved_cost_cents: 27,
+  }));
+  const { w, q, mount, until } = viewer(t, "#view=Evaluations", (_, path) =>
+    path === "/prototype/evaluations"
+      ? { runs: [], live }
+      : { data: [run("kid")], evals: true },
+  );
+  const read = w.fetch,
+    posts = [];
+  w.fetch = async (url, opts) => {
+    if (opts?.method !== "POST") return read(url, opts);
+    assert.equal(new URL(url).pathname, "/evals");
+    posts.push(Object.fromEntries(opts.body));
+    return { ok: true, json: async () => ({ id: "job" }) };
+  };
+  t.after(mount());
+  await until(() => q("[data-launch]"));
+  q("[data-launch]").click();
+  q("[data-cancel]").click();
+  assert.equal(posts.length, 0);
+  q("[data-launch]").click();
+  assert(q("[data-confirm]").disabled);
+  q(".launch input").click();
+  assert(!q("[data-confirm]").disabled);
+  const choice = q(".launch select");
+  choice.value = "1";
+  choice.dispatchEvent(new w.Event("change"));
+  assert(q("[data-confirm]").disabled);
+  q(".launch input").click();
+  const send = q("[data-confirm]");
+  send.click();
+  send.click();
+  await until(() => q(".launcher a"));
+  assert.deepEqual(posts, [
+    {
+      op: "live_start",
+      source: "two",
+      revision: "two",
+      profile: "test",
+      approved_cost_cents: "27",
+      confirmed: "yes",
+    },
+  ]);
+  assert(!w.location.hash.includes("confirmed"));
+});

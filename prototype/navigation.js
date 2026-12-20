@@ -1,4 +1,12 @@
 export const styles = `
+.evaluations .pair label{min-width:0;font-size:12px}.evaluations .pair select,.evaluations .launch select{display:block;width:100%;margin:5px 0}.evaluations .stage{background:var(--muted);font-weight:600}.evaluations td{vertical-align:top}.evaluations .launch{padding:16px;background:var(--muted);border-radius:10px}.evaluations .launch dl{display:grid;grid-template-columns:minmax(80px,25%) 1fr;gap:8px;font-size:13px}.evaluations dd{margin:0;min-width:0}.evaluations .launcher:not(:empty){margin-bottom:14px}.evaluations .launch .actions{margin-top:12px}.evaluations .results>button{margin-bottom:10px}@media(max-width:640px){.review.evaluations{padding:12px}.review.evaluations .pair{grid-template-columns:minmax(0,1fr)}.review.evaluations table{font-size:12px}}
+.evaluations .controls input[type=search]{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:7px;min-width:0}
+.evaluations summary{cursor:pointer;color:var(--accent)}
+.evaluations .verdict{font-weight:600}
+.evaluations .verdict.pass{color:#125034}
+.evaluations .verdict.fail{color:#862b20}
+.evaluations tr.changed{background:#fff6e7}
+.evaluations .check{flex:1;min-width:0}.evaluations .entry button{min-width:0;overflow-wrap:anywhere}.evaluations input{max-width:100%}
 .retained{padding:12px 14px;display:grid;gap:6px;overflow-wrap:anywhere;font-size:12px}
 .retained select{display:block;width:100%;min-width:0;padding:7px;border:1px solid var(--line);border-radius:6px;background:white;margin:5px 0}
 .retained>*{min-width:0}

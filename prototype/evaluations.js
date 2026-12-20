@@ -1,0 +1,200 @@
+import { launchPanel } from "./evaluation-launch.js";
+import { esc, space, when } from "@locusipse/ui-framework";
+
+export function evaluations(
+  panel,
+  api,
+  state,
+  destination,
+  signal,
+  save,
+  open,
+  scroll,
+  session,
+) {
+  panel.innerHTML = `<div class="controls">${state.evaluation ? '<button class="border" data-all>All evaluations</button>' : `<input type="search" aria-label="Find evaluation" placeholder="Name, status or ID" value="${esc(state.query || "")}">`}<button class="border" data-refresh>Refresh</button>${space}${destination("evals", "Manage evaluations")}</div><div class="launcher"></div><div class="results"></div>`;
+  const results = panel.querySelector(".results"),
+    filter = panel.querySelector("input"),
+    refresh = panel.querySelector("[data-refresh]");
+  let runs;
+  if (filter)
+    filter.oninput = () => {
+      state.query = filter.value;
+      save();
+      if (runs) draw();
+    };
+  else panel.querySelector("[data-all]").onclick = () => open(null);
+  function draw() {
+    if (state.baseline) {
+      compare(results, runs, state, open);
+      return;
+    }
+    if (state.evaluation) {
+      const run = runs.find((r) => r.id === state.evaluation);
+      results.innerHTML = run
+        ? report(run)
+        : "<p>Evaluation unavailable. Return to all evaluations to choose another record.</p>";
+      if (run && runs.length > 1) addCompare(run);
+      return;
+    }
+    const term = filter.value.trim().toLowerCase();
+    const matches = runs.filter((r) =>
+      [r.name, r.status, r.id, r.revision, r.profile]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+    );
+    if (!matches.length) {
+      results.textContent = runs.length
+        ? "No matching evaluations."
+        : "No evaluation runs recorded.";
+      return;
+    }
+    results.innerHTML = matches
+      .map(
+        (r) =>
+          `<div class="entry"><button class="openrun"><b>${esc(r.name)}</b><small>${esc(r.id)} · ${when(r.started_at)} UTC</small></button>${verdict(r.status)}</div>`,
+      )
+      .join("");
+    results
+      .querySelectorAll("button")
+      .forEach((button, i) => (button.onclick = () => open(matches[i].id)));
+    if (runs.length > 1) addCompare(matches[0]);
+  }
+  function addCompare(candidate) {
+    const peers = runs.filter((r) => r.id !== candidate.id);
+    const base =
+      peers.find((r) => r.revision === candidate.revision) ??
+      peers.find((r) => r.name === candidate.name) ??
+      peers[0];
+    const button = document.createElement("button");
+    button.className = "border";
+    button.textContent = "Compare results";
+    button.onclick = () => open(candidate.id, base.id);
+    results.prepend(button);
+  }
+  async function read() {
+    refresh.disabled = true;
+    panel.querySelector(".launcher").replaceChildren();
+    runs = null;
+    results.textContent = "Loading evaluations…";
+    try {
+      const response = await fetch(api + "prototype/evaluations", {
+        cache: "no-store",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(65000)]),
+      });
+      if (response.status === 404) {
+        results.textContent = "Evaluations are not configured on this server.";
+        return;
+      }
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      runs = data.runs;
+      if (!panel.isConnected) return;
+      if (filter)
+        launchPanel(
+          panel.querySelector(".launcher"),
+          data,
+          api,
+          destination,
+          open,
+          session,
+          refresh,
+        );
+      draw();
+      if (scroll) panel.parentElement.scrollTop = scroll;
+      scroll = 0;
+    } catch {
+      runs = null;
+      results.textContent = "Could not load evaluations. Refresh to retry.";
+    } finally {
+      refresh.disabled = !!session.pending;
+    }
+  }
+  refresh.onclick = read;
+  read();
+}
+function verdict(status) {
+  return `<strong class="verdict ${["pass", "fail"].includes(status) ? status : ""}">${esc(status)}</strong>`;
+}
+function report(run) {
+  return `<h2>${esc(run.name)} · ${esc(run.status)}</h2>
+ <p>${when(run.started_at)} UTC · Grader ${esc(String(run.grader))}${run.profile ? " · " + esc(run.profile) : ""}</p>
+ <small>Run · ${esc(run.id)}</small><small>Definition · ${esc(run.revision)}</small>
+ ${
+   run.stages
+     .map(
+       (stage) => `<h2>${esc(stage.name)} · ${esc(stage.status)}</h2>
+ ${
+   stage.checks
+     .map(
+       (c) => `<div class="entry"><div class="check">${esc(c.name)}
+ ${details(c)}</div>
+ ${verdict(c.status)}</div>`,
+     )
+     .join("") || "<p>No checks recorded.</p>"
+ }`,
+     )
+     .join("") || "<p>No stages recorded.</p>"
+ }`;
+}
+
+function details(c) {
+  return ` ${c.expected && c.actual ? `<small>Expected ${esc(c.expected)} · Observed ${esc(c.actual)}</small>` : ""}
+ ${c.detail ? `<small>${esc(c.detail)}</small>` : ""}
+ ${typeof c.overlap_ns === "number" ? `<small>${c.overlap_ns / 1e6} ms observed</small>` : ""}
+ ${typeof c.minimum_ms === "number" ? `<small>${c.minimum_ms} ms required</small>` : ""}`;
+}
+function compare(host, runs, state, open) {
+  const a = runs.find((r) => r.id === state.baseline),
+    b = runs.find((r) => r.id === state.evaluation);
+  if (!a || !b || a === b) {
+    host.textContent =
+      "Comparison unavailable. Select two different evaluations from history.";
+    return;
+  }
+  const select = (name, selected, other) =>
+    `<label>${name}<select aria-label="${name}">${runs.map((r, i) => `<option value="${i}" ${r === selected ? "selected" : ""} ${r === other ? "disabled" : ""}>${esc(r.name)} · ${esc(r.status)} · ${esc(r.id.slice(-8))} · ${when(r.started_at)} UTC</option>`).join("")}</select></label>`;
+  const index = (r) => new Map(r.stages.map((s) => [s.name, s]));
+  const left = index(a),
+    right = index(b);
+  const revision = (value) =>
+    value?.length > 12
+      ? `<details><summary>${esc(value.slice(0, 10))}…</summary><code>${esc(value)}</code></details>`
+      : esc(value ?? "—");
+  const pair = (name, l, r) =>
+    `<tr><th scope="row">${name}</th><td>${esc(String(l ?? "—"))}</td><td>${esc(String(r ?? "—"))}</td></tr>`;
+  const cell = (c) => (c ? `${verdict(c.status)}${details(c)}` : "Missing");
+  const rows = [];
+  let changed = 0;
+  for (const stage of new Set([...left.keys(), ...right.keys()])) {
+    const l = left.get(stage),
+      r = right.get(stage);
+    rows.push(
+      `<tr class="stage"><th scope="row">${esc(stage)}</th><td>${esc(l?.status ?? "Missing")}</td><td>${esc(r?.status ?? "Missing")}</td></tr>`,
+    );
+    const checks = (s) => new Map(s?.checks.map((c) => [c.name, c]) ?? []);
+    const x = checks(l),
+      y = checks(r);
+    for (const name of new Set([...x.keys(), ...y.keys()])) {
+      const before = x.get(name),
+        after = y.get(name),
+        different = before?.status !== after?.status;
+      if (different) changed++;
+      rows.push(
+        `<tr class="${different ? "changed" : ""}"><th scope="row">${esc(name)}</th><td>${cell(before)}</td><td>${cell(after)}</td></tr>`,
+      );
+    }
+  }
+  host.innerHTML = `<div class="pair">${select("Baseline", a, b)}${select("Candidate", b, a)}</div>
+ <div class="controls"><button class="border" data-swap>Swap</button><button class="border" data-base>Open baseline</button><button class="border" data-candidate>Open candidate</button></div>
+ <p>${changed} check ${changed === 1 ? "status difference" : "status differences"} including missing checks</p>
+ <table aria-label="Evaluation comparison"><thead><tr><th>Evidence</th><th>Baseline</th><th>Candidate</th></tr></thead><tbody>
+ ${pair("Result", a.status, b.status)}<tr><th scope="row">Definition</th><td>${revision(a.revision)}</td><td>${revision(b.revision)}</td></tr>${pair("Profile", a.profile, b.profile)}${pair("Grader", a.grader, b.grader)}${rows.join("")}</tbody></table>`;
+  const [base, candidate] = host.querySelectorAll("select");
+  base.onchange = () => open(b.id, runs[base.value].id);
+  candidate.onchange = () => open(runs[candidate.value].id, a.id);
+  host.querySelector("[data-swap]").onclick = () => open(a.id, b.id);
+  host.querySelector("[data-base]").onclick = () => open(a.id);
+  host.querySelector("[data-candidate]").onclick = () => open(b.id);
+}

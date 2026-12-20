@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 type CaseDigests = { ordered: string; parallel: string };
 
 export type Check = {
+  expected?: unknown;
+  actual?: unknown;
   status: string;
   evidence?: string;
   sha256?: string;

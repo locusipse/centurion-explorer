@@ -1,6 +1,6 @@
 import { bundleComparison, comparisonData } from "./bundle-diff.js";
 import { dashboard } from "./dashboard.js";
-import { configuredEvalRunner, serveEvals } from "./evals.js";
+import { configuredEvalRunner, evaluationHistory, serveEvals } from "./evals.js";
 import { bundleFile, bundleList, bundlePage, bundleRunHistory, bundleUrl, catalog, definitionNames } from "./bundles.js";
 import { availableOutputs, outputPage, readOutput } from "./output.js";
 import { artifacts, retainedBytes } from "./artifact.js";
@@ -286,6 +286,19 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       return;
     }
     if (!policyPath && process.env.EXPLORER_PROTOTYPE === "1" && req.method === "GET") {
+      if (url.pathname === "/prototype/evaluations") {
+        if (!evalRunner) {
+          res.writeHead(404).end();
+          return;
+        }
+        try {
+          const history = await evaluationHistory(evalRunner);
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(history));
+        } catch {
+          res.writeHead(503).end();
+        }
+        return;
+      }
       if (url.pathname === "/prototype/workflow") {
         const p = url.searchParams;
         const name = p.get("name");

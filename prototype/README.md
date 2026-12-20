@@ -75,3 +75,9 @@ Open `#ref=<run>&view=Decisions` to see pending requests, open gates and recorde
 For a local Centurion daemon, set `EXPLORER_ACTIONS=1` to offer actions. Explorer checks the configured principal’s person actor and the operations advertised by the daemon. A pending gate offers only its recorded approve and reject choices with the applicable grant (`begin` for a spec gate, `gate.answer` otherwise). Steering requires `steer` and targets the root run. Open a related gate on its owning run to review it.
 
 Review shows the destination and full message before sending. Edit and Cancel leave the run unchanged. Confirmation checks permissions again. If delivery is uncertain, Retry confirmation uses the same request key. Drafts stay out of links and saved navigation. Refreshing or leaving discards the draft.
+
+### Evaluations
+
+With a local Workbench configured through `EXPLORER_EVAL_WORKBENCH` and `EXPLORER_EVAL_STORE`, open `#view=Evaluations` to search graded runs by name, status, profile, ID or definition revision. Open a result for its stage checks, workflow status, replay details and timing thresholds where recorded. Copy link keeps the evaluation ID and search query. Refresh rereads Workbench. **Compare results** opens two reports side by side. Choose a baseline and candidate, swap sides or open either report. Explorer aligns checks within each stage and highlights status changes and missing checks. Copy link preserves the pair.
+
+**Launch evaluation** reviews a saved revision or a registered live submission. Check the source and settings before running. Live jobs require explicit approval of the displayed budget. Changing submissions clears approval. Saved runs open their report when complete. If a launch result is uncertain, check history before trying again. **Manage evaluations** opens the existing page for editing definitions and managing jobs.

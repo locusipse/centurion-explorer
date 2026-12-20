@@ -1,3 +1,4 @@
+import { evaluations } from "./evaluations.js";
 import { decisionsView } from "./decisions.js";
 import { workflows, workflowHash } from "./workflows.js";
 import { evidenceView, evidenceStyles } from "./evidence.js";
@@ -96,6 +97,7 @@ export function mountApp(
     generation = 0;
   const positions = new Map();
   const specDrafts = new Map();
+  const evaluationLaunch = {};
   const eventsView = timelineView({
     workspace,
     current: () => ({ g, s }),
@@ -197,6 +199,16 @@ export function mountApp(
   apply(navigation.value);
   pending = navigation.initial;
   function hash(state) {
+    if (state.view === "Evaluations")
+      return (
+        "#" +
+        new URLSearchParams({
+          view: state.view,
+          ...(state.evaluation ? { evaluation: state.evaluation } : {}),
+          ...(state.baseline ? { baseline: state.baseline } : {}),
+          ...(state.query ? { q: state.query } : {}),
+        })
+      );
     if (state.view === "Workflows") return workflowHash(state);
     if (state.view === "Overview") return "#view=Overview";
     if (state.view === "Compare")
@@ -265,7 +277,7 @@ export function mountApp(
     g = sets[s.i];
     syncWatch();
     app.className = "explorer";
-    if (s.error || s.view === "Overview" || s.view === "Workflows") {
+    if (s.error || ["Overview", "Workflows", "Evaluations"].includes(s.view)) {
       activity.reset();
       observer?.disconnect();
       dispose?.();
@@ -273,7 +285,26 @@ export function mountApp(
       $("inspect").replaceChildren();
       $("head").replaceChildren();
       $("content").className = "";
-      if (s.view === "Workflows") {
+      if (s.view === "Evaluations") {
+        $("head").innerHTML = "<div class=heading><h1>Evaluations</h1></div>";
+        $("content").innerHTML =
+          '<section class="review evidence evaluations"></section>';
+        evaluations(
+          $("content").firstChild,
+          api,
+          s,
+          destination,
+          signal,
+          () => navigation.write(hash(s)),
+          (evaluation, baseline) =>
+            go(
+              { view: "Evaluations", query: s.query, evaluation, baseline },
+              true,
+            ),
+          restore?.scroll,
+          evaluationLaunch,
+        );
+      } else if (s.view === "Workflows") {
         $("head").innerHTML = "<div class=heading><h1>Workflows</h1></div>";
         $("content").innerHTML =
           '<section class="review evidence workflows"></section>';
@@ -404,7 +435,7 @@ export function mountApp(
       divider() +
       `<div class="crumb">${btn("datasets", "Runs")}${g ? icon("ChevronRight", 13) + parentButton() + "<b>" + esc(g.ref.slice(-8)) + "</b>" : ""}</div>` +
       space +
-      (g || s.view === "Workflows"
+      (g || ["Workflows", "Evaluations"].includes(s.view)
         ? tool("permalink", "Copy", "Copy link")
         : "") +
       (g
@@ -485,7 +516,14 @@ export function mountApp(
       btn("overview", "Overview", "", active(s.view === "Overview")) +
       btn("datasets", "Runs", "", active(!!g)) +
       btn("workflows", "Workflows", "", active(s.view === "Workflows")) +
-      (evals ? destination("evals", "Evaluations") : "") +
+      (evals
+        ? btn(
+            "evaluations",
+            "Evaluations",
+            "",
+            active(s.view === "Evaluations"),
+          )
+        : "") +
       "</nav>" +
       '<input type=search id=find placeholder="Workflow or run ID" aria-label="Search this page or open a run ID">' +
       "<div class=sidehead><b id=matches></b>" +
@@ -1332,6 +1370,10 @@ export function mountApp(
         { view: "Workflows", name: g.bundle, version: g.version },
         true,
       );
+    if (a === "evaluations") {
+      if (compact) navHide = true;
+      return go({ view: "Evaluations" }, true);
+    }
     if (a === "workflows") {
       if (compact) navHide = true;
       return go({ view: "Workflows" }, true);
@@ -1572,7 +1614,11 @@ export function mountApp(
       ingest(result.data);
       const target = pending || workspace.getHash();
       const next = resolve(target, sets, base);
-      if (!force && s?.view === "Workflows" && next.view === "Workflows") {
+      if (
+        !force &&
+        ["Workflows", "Evaluations"].includes(s?.view) &&
+        next.view === s.view
+      ) {
         revision = result.revision;
         sidebar();
         status("Live");

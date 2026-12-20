@@ -4,6 +4,13 @@ export function route(ref, options = {}) {
 }
 export function resolve(hash, sets, base) {
   const p = paramsOf(hash);
+  if (p.get("view") === "Evaluations")
+    return {
+      view: "Evaluations",
+      evaluation: p.get("evaluation"),
+      baseline: p.get("baseline"),
+      query: p.get("q") || "",
+    };
   if (p.get("view") === "Workflows")
     return {
       view: "Workflows",
