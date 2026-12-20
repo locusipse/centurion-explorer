@@ -1,3 +1,4 @@
+import { active as browsing, onActivityChange, scheduleRead } from "../src/activity-window.ts";
 import { evaluations } from "./evaluations.js";
 import { decisionsView } from "./decisions.js";
 import { workflows, workflowHash } from "./workflows.js";
@@ -128,7 +129,7 @@ export function mountApp(
     wake,
     fetching = false;
   function syncWatch() {
-    const ref = g && !terminal(g.status) ? g.ref : undefined;
+    const ref = browsing() && g && !terminal(g.status) ? g.ref : undefined;
     if (watched === ref) return;
     stopWatch?.();
     clearTimeout(wake);
@@ -139,7 +140,7 @@ export function mountApp(
         api + runPath() + "/events",
         g.events.at(-1).seq,
         () => {
-          if (wake || signal.aborted) return;
+          if (!browsing() || wake || signal.aborted) return;
           wake = setTimeout(() => {
             wake = null;
             if (!fetching && !pending && !signal.aborted) refresh();
@@ -1372,7 +1373,7 @@ export function mountApp(
           esc(location.host) +
           "</p><p>Last successful poll " +
           (lastSync ? stamp(lastSync) + " UTC" : "pending") +
-          ". Polling every two seconds. Changes appear after closing a dialog or stopping the walkthrough. " +
+          ". Updates every two seconds while browsing. Interact to resume after a pause. Changes appear after closing a dialog or stopping the walkthrough. " +
           "Run history · 50 per page · Selected run ID" +
           "</p>" +
           mono(g?.source || s.ref) +
@@ -1687,7 +1688,7 @@ export function mountApp(
     } else $("foot").textContent = message;
   }
   async function refresh(force = false, restore = null, push = false) {
-    clearTimeout(timer);
+    timer?.();
     const token = ++generation;
     fetching = true;
     try {
@@ -1783,19 +1784,27 @@ export function mountApp(
       console.error(error);
       status(s ? "Stale · retrying" : "Offline · retrying");
     } finally {
-      if (token === generation) fetching = false;
+      if (token === generation) {
+        fetching = false;
+        if (!signal.aborted && !browsing()) status("Paused · interact to resume");
+      }
       if (!signal.aborted && token === generation)
-        timer = setTimeout(
+        timer = scheduleRead(
           () => (pending ? refresh(true, restore, push) : refresh()),
           2000,
         );
     }
   }
+  const unsubscribe = onActivityChange((ready) => {
+    syncWatch();
+    status(ready ? "Connecting" : "Paused · interact to resume");
+  });
+  signal.addEventListener("abort", unsubscribe);
   status(connection);
   refresh(true, navigation.value);
   return () => {
     navigation.flush();
-    clearTimeout(timer);
+    timer?.();
     clearTimeout(toast.timer);
     clearInterval(clock);
     resize.disconnect();

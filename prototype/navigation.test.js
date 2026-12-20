@@ -47,6 +47,7 @@ test("links validate IDs and use the event owner across parallel stages", () => 
 function viewer(t, hash, source) {
   const dom = new JSDOM('<div id="host"></div>', {
     url: "https://localhost/prototype" + hash,
+    pretendToBeVisual: true,
     runScripts: "dangerously",
   });
   const w = dom.window;
@@ -2426,4 +2427,41 @@ test("Overview keyboard navigation, panel state and workspace search work withou
   key("k", true);
   await until(() => q("#query"));
   assert.ok(q("#hits").children.length);
+});
+
+test("hidden tabs release run watches and resume once without losing the selection", async (t) => {
+  let reads = 0;
+  const { mount, w, q, until } = viewer(t, "#ref=a&sel=second", () => {
+    reads++;
+    return { data: [run("a", "Running")] };
+  });
+  w.EventSource = FakeStream;
+  const dispose = mount();
+  await until(() => q(".connection")?.textContent.includes("Live"));
+  const selected = w.location.hash;
+  const watch = FakeStream.all.at(-1);
+  assert.match(watch.url, /events\?after=2$/);
+  const visibility = (hidden) => {
+    Object.defineProperty(w.document, "hidden", { value: hidden, configurable: true });
+    w.document.dispatchEvent(new w.Event("visibilitychange"));
+  };
+  visibility(true);
+  assert.ok(watch.closed);
+  assert.match(q(".connection").textContent, /Paused/);
+  const before = reads;
+  await new Promise((resolve) => setTimeout(resolve, 2200));
+  assert.equal(reads, before);
+  visibility(false);
+  visibility(false);
+  await until(() => q(".connection")?.textContent.includes("Live"));
+  assert.equal(reads, before + 1);
+  assert.equal(w.location.hash, selected);
+  const resumed = FakeStream.all.at(-1);
+  assert.notEqual(resumed, watch);
+  assert.equal(resumed.url, watch.url);
+  dispose();
+  assert.ok(resumed.closed);
+  visibility(true);
+  visibility(false);
+  assert.equal(FakeStream.all.at(-1), resumed);
 });

@@ -1,3 +1,4 @@
+import { scheduleRead } from "./activity-window.js";
 const state = document.querySelector("#live-eval-state");
 const stage = document.querySelector("#live-eval-stage");
 const updated = document.querySelector("#live-eval-updated");
@@ -27,7 +28,7 @@ async function poll() {
       // Keep the last state while the local runner is unavailable.
     }
   }
-  setTimeout(poll, 1500);
+  scheduleRead(poll, 1500);
 }
 
 void poll();

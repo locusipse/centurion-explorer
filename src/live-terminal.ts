@@ -1,3 +1,4 @@
+import { scheduleRead } from "./activity-window.js";
 const view = document.getElementById("live-terminal");
 const state = document.getElementById("terminal-state");
 const screen = document.getElementById("terminal-screen");
@@ -44,7 +45,7 @@ async function follow(
     screen.hidden = true;
     state.textContent = "The terminal is unavailable. Reconnecting…";
   }
-  window.setTimeout(() => void follow(url, state, screen, replay), 500);
+  scheduleRead(() => void follow(url, state, screen, replay), 500);
 }
 
 if (view?.dataset.frame && state && screen && replay) {

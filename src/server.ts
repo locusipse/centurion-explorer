@@ -122,6 +122,7 @@ const origin = policyPath ? loadPolicy(policyPath).origin : "http://127.0.0.1:" 
 const host = new URL(origin).host;
 const css = readFileSync(new URL("./style.css", import.meta.url));
 const playerAssets = new Map([
+  ["/activity-window.js", {type:"text/javascript", bytes:readFileSync(new URL("./activity-window.js",import.meta.url))}],
   ["/workspace-fonts.css", {type:"text/css", bytes:readFileSync(new URL("./workspace-fonts.css",import.meta.url))}],
   ["/workspace-shell.css", {type:"text/css", bytes:readFileSync(new URL("./workspace-shell.css",import.meta.url))}],
   ["/workspace-shell.js", {type:"text/javascript", bytes:readFileSync(new URL("./workspace-shell.js",import.meta.url))}],

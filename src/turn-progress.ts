@@ -1,3 +1,4 @@
+import { scheduleRead } from "./activity-window.js";
 // The run page's running model turns (Centurion ADR-0116 section 10, ADR-0123): polls `<run>/turns` once a second while the
 // run is not finished and shows each running turn of the run's tree: its vendor and model, counts and times. Its text and
 // tool uses are shown under its call on the activity logs page (/turn-live.js).
@@ -78,7 +79,7 @@ async function follow() {
   } catch {
     state!.textContent = "Reconnecting…";
   }
-  window.setTimeout(follow, 1000);
+  scheduleRead(follow, 1000);
 }
 
 if (section && state && body) void follow();

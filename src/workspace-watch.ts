@@ -1,3 +1,4 @@
+import { active, onActivityChange } from "./activity-window.js";
 // The live file tree of a run's workspace (Explorer ADR 0003): the page's server sends the tree `centurion.workspace.tree`
 // gave, and this script keeps it current from `/runs/:id/workspace/events`, the server's bridge of `centurion.workspace.watch`.
 // The first event of each connection is the whole tree, so a reconnect (the daemon retired and came back) starts over and
@@ -56,39 +57,47 @@ function start(section: HTMLElement) {
     body.replaceChildren(...rows);
     if (empty) empty.hidden = entries.size > 0;
   };
-  const source = new EventSource(events);
-  source.onopen = () => say("Live: changes appear as agents make them.");
-  source.onerror = () => say("Reconnecting to the daemon…");
-  source.addEventListener("shutdown", () => say("The daemon stopped. Reconnecting when it is back…"));
-  source.addEventListener("unavailable", () => {
-    source.close();
-    say("The live view of this workspace is not available. Reload the page to try again.");
-  });
-  source.onmessage = (message) => {
-    let event: { type?: string; state?: string; files?: Entry[]; path?: string } & Partial<Entry>;
-    try {
-      event = JSON.parse(message.data);
-    } catch {
-      return;
-    }
-    if (event.type === "tree") {
-      entries.clear();
-      for (const entry of event.files ?? []) entries.set(entry.path, entry);
-      section.dataset.state = event.state ?? "live";
-      if (event.state === "no_worktree") say("The run has no worktree yet. Waiting for an agent to make one…");
-      else say("Live: changes appear as agents make them.");
-    } else if ((event.type === "added" || event.type === "changed") && typeof event.path === "string") {
-      entries.set(event.path, {
-        path: event.path,
-        size: event.size ?? 0,
-        kind: event.kind ?? "file",
-        tracked: Boolean(event.tracked),
-        ...(event.path_truncated ? { path_truncated: true as const } : {}),
-      });
-    } else if (event.type === "removed" && typeof event.path === "string") entries.delete(event.path);
-    else return;
-    render();
-  };
+  let stream: EventSource | undefined;
+  const unsubscribe = onActivityChange(watch);
+  watch(active());
+  function watch(ready: boolean) {
+    stream?.close();
+    if (!ready) return say("Paused · interact to resume");
+    const source = stream = new EventSource(events!);
+    source.onopen = () => say("Live: changes appear as agents make them.");
+    source.onerror = () => say("Reconnecting to the daemon…");
+    source.addEventListener("shutdown", () => say("The daemon stopped. Reconnecting when it is back…"));
+    source.addEventListener("unavailable", () => {
+      source.close();
+      unsubscribe();
+      say("The live view of this workspace is not available. Reload the page to try again.");
+    });
+    source.onmessage = (message) => {
+      let event: { type?: string; state?: string; files?: Entry[]; path?: string } & Partial<Entry>;
+      try {
+        event = JSON.parse(message.data);
+      } catch {
+        return;
+      }
+      if (event.type === "tree") {
+        entries.clear();
+        for (const entry of event.files ?? []) entries.set(entry.path, entry);
+        section.dataset.state = event.state ?? "live";
+        if (event.state === "no_worktree") say("The run has no worktree yet. Waiting for an agent to make one…");
+        else say("Live: changes appear as agents make them.");
+      } else if ((event.type === "added" || event.type === "changed") && typeof event.path === "string") {
+        entries.set(event.path, {
+          path: event.path,
+          size: event.size ?? 0,
+          kind: event.kind ?? "file",
+          tracked: Boolean(event.tracked),
+          ...(event.path_truncated ? { path_truncated: true as const } : {}),
+        });
+      } else if (event.type === "removed" && typeof event.path === "string") entries.delete(event.path);
+      else return;
+      render();
+    };
+  }
 }
 
 for (const section of document.querySelectorAll<HTMLElement>("[data-watch]")) start(section);
