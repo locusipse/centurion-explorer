@@ -1,7 +1,18 @@
+import { specComparison } from "./spec-comparison.js";
 import { specReview } from "./spec-review.js";
 import { esc, when } from "@locusipse/ui-framework";
 
 export const workspaceStyles = `
+.workfiles .preview,.workfiles .choices{min-width:0}
+.spec-compare{container-type:inline-size}
+.spec-compare .pan-hint{display:none}
+@container(max-width:541px){.spec-compare .pan-hint{display:block;margin-bottom:6px}}
+.spec-compare .tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.spec-compare .tools label{font-size:12px}
+.spec-compare .diffbox table:has(th[colspan]){min-width:540px}
+.spec-compare .diffbox th{white-space:normal}
+.spec-compare p{margin:8px 0}
+.spec-compare+div[hidden]{display:none}
 .workfiles .choices button.active{background:var(--tint);box-shadow:inset 3px 0 var(--accent)}
 .workfiles .sections{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .workfiles .sections a{margin-left:auto}
@@ -25,11 +36,19 @@ export const workspaceStyles = `
 .workfiles .paths div{padding:4px 0;font:12px monospace}
 .workfiles .insert{color:#166443;background:#e7f6ed}
 .workfiles .remove{color:#942f29;background:#ffefee}
-@container (max-width:750px){.workfiles .columns{grid-template-columns:1fr}.workfiles .choices{max-height:180px}}
-@media(max-width:720px){.workfiles .columns{grid-template-columns:1fr}.workfiles .choices{max-height:180px}}
+@container (max-width:750px){.workfiles .columns{grid-template-columns:minmax(0,1fr)}.workfiles .choices{max-height:180px}}
+@media(max-width:720px){.workfiles .columns{grid-template-columns:minmax(0,1fr)}.workfiles .choices{max-height:180px}}
 `;
 
-export async function workspaceView(panel, api, run, reader, full, signal) {
+export async function workspaceView(
+  panel,
+  api,
+  run,
+  reader,
+  full,
+  signal,
+  { drafts, selection, remember },
+) {
   const read = async (path) => {
     const params = new URLSearchParams({ run });
     if (path !== undefined) params.set("path", path);
@@ -40,7 +59,10 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
     if (!response.ok) throw Error("Workspace unavailable");
     return response.json();
   };
-  const drafts = new Map();
+  function save(value, push = false) {
+    selection = value;
+    remember(value, push);
+  }
   let ticket = 0;
   const note = (el, text) => {
     const p = document.createElement("p");
@@ -99,6 +121,7 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
     const sections = { Files: live, Changes: changes, Specs: versions };
     const initial =
       selected ||
+      selection?.section ||
       Object.keys(sections).find((k) => sections[k].length) ||
       "Files";
     const storeNote = (source, kind) =>
@@ -128,7 +151,9 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
       )}<button class=border data-refresh>Refresh</button>${full}</div><p>Root run · ${esc(root)}</p><div class=results></div>`;
     const results = panel.querySelector(".results");
     const tabs = panel.querySelectorAll("[data-section]");
-    function select(key) {
+    function select(key, target, push = false) {
+      if (!target) save({ section: key });
+
       ++ticket;
       for (const b of tabs) {
         const active = b.dataset.section === key;
@@ -160,7 +185,7 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
                     : ""),
               ];
       let selectedItem;
-      function draw() {
+      function draw(link) {
         list.replaceChildren();
         const term = filter.value.trim().toLowerCase();
         for (const item of rows) {
@@ -169,18 +194,57 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
           const button = document.createElement("button");
           button.innerHTML = esc(name) + "<small>" + esc(meta) + "</small>";
           button.classList.toggle("active", selectedItem === item);
-          button.onclick = () => {
+          const choose = (follow = false, comparison) => {
+            if (key === "Specs")
+              save(
+                {
+                  section: key,
+                  conductor: item.writer,
+                  revision: String(item.revision),
+                  ...comparison,
+                },
+                follow,
+              );
             selectedItem = item;
             list.querySelector(".active")?.classList.remove("active");
             button.classList.add("active");
             display(item, ++ticket);
           };
+          button.onclick = () => choose();
           list.append(button);
+          if (
+            link &&
+            item.writer === link.conductor &&
+            String(item.revision) === link.revision
+          ) {
+            choose(
+              push,
+              link.base === undefined
+                ? {}
+                : { base: link.base, mode: link.mode },
+            );
+          }
         }
-        if (list.querySelector(".active")) return;
+        const active = list.querySelector(".active");
+        if (active) {
+          if (link) {
+            const choices = list.parentElement;
+            const overflow =
+              active.getBoundingClientRect().bottom -
+              choices.getBoundingClientRect().bottom;
+            if (overflow > 0) choices.scrollTop += overflow;
+          }
+          return;
+        }
         ++ticket;
         selectedItem = undefined;
         preview.replaceChildren();
+        if (link)
+          return note(
+            preview,
+            "Linked revision unavailable for this run. Select a revision to continue.",
+          );
+        if (key === "Specs") save({ section: key });
         if (!list.childElementCount) return note(list, "No matches");
         if (key === "Files")
           note(preview, "Select a file to preview its contents.");
@@ -189,7 +253,20 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
       async function display(x, id) {
         preview.replaceChildren();
         if (key === "Specs") {
-          show(preview, x.path, x.text, "Markdown");
+          const doc = show(preview, x.path, x.text, "Markdown");
+          specComparison(doc, x, versions, selection, save, (revision, mode) =>
+            select(
+              "Specs",
+              {
+                section: "Specs",
+                conductor: x.writer,
+                revision,
+                base: String(x.revision),
+                mode,
+              },
+              true,
+            ),
+          );
           return specReview(preview, x, {
             offers,
             api,
@@ -197,6 +274,24 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
             root,
             signal,
             drafts,
+            jump(revision) {
+              select(
+                "Specs",
+                { conductor: x.writer, revision: String(revision) },
+                true,
+              );
+              results
+                .querySelector(".preview")
+                ?.scrollIntoView({ block: "start" });
+            },
+            source:
+              x.batch_id &&
+              versions.find(
+                (other) =>
+                  other.writer === x.writer &&
+                  other.revision < x.revision &&
+                  other.batches.some((b) => b.batch_id === x.batch_id),
+              )?.revision,
           });
         }
         if (key === "Changes") {
@@ -250,8 +345,8 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
             note(preview, "File unavailable. Refresh to check for changes.");
         }
       }
-      filter.oninput = draw;
-      draw();
+      filter.oninput = () => draw();
+      draw(target);
       if (key === "Files") {
         if (tree.truncated)
           results.insertAdjacentHTML(
@@ -261,7 +356,12 @@ export async function workspaceView(panel, api, run, reader, full, signal) {
       }
     }
     for (const b of tabs) b.onclick = () => select(b.dataset.section);
-    select(initial);
+    select(
+      initial,
+      initial === "Specs" && selection?.revision !== undefined
+        ? selection
+        : undefined,
+    );
   }
   await refresh();
 }

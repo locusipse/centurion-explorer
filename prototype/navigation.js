@@ -26,18 +26,18 @@ export const styles = `
 .workflows .files{padding:12px 0;border-block:1px solid var(--line);gap:6px}
 .workflows .files button{white-space:normal;overflow-wrap:anywhere;height:auto;min-height:34px;text-align:left;flex-wrap:wrap}
 .workflows .files small{font-size:11px}
-.workflows button[aria-pressed=true]{background:var(--tint);color:var(--accent);border-color:var(--accent)}
+:is(.workflows,.spec-compare) button[aria-pressed=true]{background:var(--tint);color:var(--accent);border-color:var(--accent)}
 .workflows .reader{height:clamp(280px,52vh,720px);border-radius:8px;border:1px solid var(--line)}
 .workflows .preview>small{margin-top:9px;font-family:monospace}
-.workflows .diffbox{max-height:54vh;overflow:auto;border-radius:8px;border:1px solid var(--line)}
-.workflows .diffbox th{position:sticky;top:0;background:var(--muted);padding:10px;font-size:12px}
-.workflows .diffbox .num{width:42px}
-.workflows .diffbox td{vertical-align:top;padding:5px;line-height:1.55;font-size:12px}
-.workflows .diffbox code{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace}
-.workflows .diffbox .lineno{text-align:right;color:var(--dim);background:var(--muted);user-select:none}
-.workflows .diffbox .added{background:#e6f6ed;color:#125034}
-.workflows .diffbox .removed{background:#fff0ed;color:#862b20}
-@media(max-width:700px){.workflows .diffbox table:has(th[colspan]){min-width:660px}.review.workflows{padding:12px}}
+:is(.workflows,.spec-compare) .diffbox{max-height:54vh;overflow:auto;border-radius:8px;border:1px solid var(--line)}
+:is(.workflows,.spec-compare) .diffbox th{position:sticky;top:0;background:var(--muted);padding:10px;font-size:12px}
+:is(.workflows,.spec-compare) .diffbox .num{width:42px}
+:is(.workflows,.spec-compare) .diffbox td{vertical-align:top;padding:5px;line-height:1.55;font-size:12px}
+:is(.workflows,.spec-compare) .diffbox code{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace}
+:is(.workflows,.spec-compare) .diffbox .lineno{text-align:right;color:var(--dim);background:var(--muted);user-select:none}
+:is(.workflows,.spec-compare) .diffbox .added{background:#e6f6ed;color:#125034}
+:is(.workflows,.spec-compare) .diffbox .removed{background:#fff0ed;color:#862b20}
+@media(max-width:700px){:is(.workflows,.spec-compare) .diffbox table:has(th[colspan]){min-width:660px}.review.workflows{padding:12px}}
 .gate-controls{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}
 .gate-controls .draft{margin-top:10px;padding:14px;background:var(--muted);border-radius:8px;font-size:13px}
 .gate-controls textarea{display:block;box-sizing:border-box;margin-top:8px;width:100%;padding:10px;font:inherit;line-height:1.5;resize:vertical;border:1px solid var(--line);border-radius:6px}

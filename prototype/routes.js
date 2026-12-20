@@ -48,6 +48,22 @@ export function resolve(hash, sets, base) {
     state.view = "Timeline";
     state.tab = "Events";
   }
+  if (
+    p.get("view") === "Workspace" &&
+    ["Files", "Changes", "Specs"].includes(p.get("section"))
+  ) {
+    const section = p.get("section");
+    state.workspace = { section };
+    if (section === "Specs" && (p.has("conductor") || p.has("revision"))) {
+      state.workspace.conductor = p.get("conductor") || "";
+      state.workspace.revision = p.get("revision") || "";
+      if (p.has("base")) {
+        state.workspace.base = p.get("base");
+        state.workspace.mode =
+          p.get("mode") === "unified" ? "unified" : "split";
+      }
+    }
+  }
   if (p.get("view") === "Evidence") state.evidenceActivity = p.get("activity");
   const view = p.get("view"),
     tab = p.get("tab");

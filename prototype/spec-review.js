@@ -12,13 +12,13 @@ function commentCard(c, lines) {
  <blockquote>${esc(c.quote)}</blockquote>
  <div class="verbatim">${esc(c.text)}</div>
  ${c.replacement ? `<small>Proposed text</small><blockquote>${esc(c.replacement)}</blockquote>` : ""}
- ${c.answer ? `<strong>${esc(c.answer.verdict)} · Revision ${c.answer.revision}</strong><div class="verbatim">${esc(c.answer.text)}</div>` : ""}</article>`;
+ ${c.answer ? `<strong>${esc(c.answer.verdict)} · Revision ${c.answer.revision}</strong><div class="verbatim">${esc(c.answer.text)}</div><button class="border" data-jump="${c.answer.revision}">Open revision ${c.answer.revision}</button>` : ""}</article>`;
 }
 
 export function specReview(
   preview,
   v,
-  { offers, api, run, root, signal, drafts },
+  { offers, api, run, root, signal, drafts, jump, source },
 ) {
   const lines = v.text.split("\n");
   if (lines.at(-1) === "") lines.pop();
@@ -31,10 +31,13 @@ export function specReview(
   drafts.set(key, rows);
   section.innerHTML = `<strong>Revision ${v.revision} · ${current ? "Latest" : "Historical"}</strong>
  <small>Conductor · ${esc(v.writer)}</small>
+ ${source ? `<button class="border" data-jump="${source}">View comments on revision ${source}</button>` : ""}
  <div class="gate-controls"></div>
  <h3>Comments · ${batches.reduce((sum, b) => sum + b.comments.length, 0)}</h3>
  ${batches.map((b) => `<small>Claimed author · ${esc(b.by_claimed)} · ${when(b.sent_at_ms)} UTC</small>${b.comments.map((c) => commentCard(c, lines)).join("")}`).join("")}`;
   preview.append(section);
+  for (const button of section.querySelectorAll("[data-jump]"))
+    button.onclick = () => jump(button.dataset.jump);
   const host = section.querySelector(".gate-controls");
   const comment = current && offers.includes("comment") && lines.length > 0;
   const ready = current && offers.includes("ready");

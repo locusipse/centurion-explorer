@@ -1043,8 +1043,10 @@ test("spec review keeps drafts on their revision, shows recorded answers and con
     text: "# Title\n<line>\n",
     recorded_at_ms: revision,
   }));
+  versions[1].batch_id = "review";
   const batches = [
     {
+      batch_id: "review",
       spec_path: "spec.md",
       blob: "b1",
       by_claimed: "<img>",
@@ -1122,6 +1124,12 @@ test("spec review keeps drafts on their revision, shows recorded answers and con
   assert(!q("fieldset"));
   assert.match(q(".spec-review").textContent, /applied · Revision 2Fixed/);
   assert(!q(".spec-review img,.spec-review script"));
+  assert.match(w.location.hash, /section=Specs&conductor=writer&revision=1/);
+  q("[data-jump]").click();
+  assert.match(w.location.hash, /revision=2/);
+  assert.equal(q("[data-jump]").dataset.jump, "1");
+  q("[data-jump]").click();
+  assert.match(w.location.hash, /revision=1/);
   q(".choices button").click();
   assert.equal(q("fieldset textarea").value, "<img>draft");
   q("[data-send]").click();
@@ -1135,4 +1143,152 @@ test("spec review keeps drafts on their revision, shows recorded answers and con
   assert.deepEqual(posts[2], { ...posts[1], nonce: "key" });
   assert.equal(posts[2].blob, "b2");
   assert.equal(posts[2].conductor, "writer");
+});
+
+for (const writer of ["second", "unknown"]) {
+  test(
+    "workspace links resolve exact revision and conductor with files present · " +
+      writer,
+    async (t) => {
+      const { w, q, until, mount } = viewer(
+        t,
+        "#ref=kid&view=Workspace&section=Specs&conductor=" +
+          writer +
+          "&revision=1",
+        (_, path) =>
+          path === "/prototype/workspace"
+            ? {
+                run: "kid",
+                root: "r",
+                offers: ["comment"],
+                files: {
+                  tree: {
+                    files: [{ path: "private.md", kind: "file", size: 1 }],
+                  },
+                },
+                spec: {
+                  history: {
+                    conductors: ["first", "second"].map((conductor_run_id) => ({
+                      conductor_run_id,
+                      versions: [1, 2].map((revision) => ({
+                        path: "private.md",
+                        revision,
+                        recorded_at_ms: revision,
+                        text: "# " + conductor_run_id + revision,
+                        blob: "b" + revision,
+                      })),
+                    })),
+                  },
+                },
+              }
+            : { data: [run("kid")] },
+      );
+      t.after(mount());
+      await until(() => q(".preview"));
+      if (writer === "unknown") {
+        assert.match(q(".preview").textContent, /unavailable/);
+        assert(!q(".choices .active"));
+      } else {
+        assert.equal(q(".preview h1").textContent, "second1");
+        q("[data-refresh]").click();
+        await until(() => q(".preview h1"));
+        assert.equal(q(".preview h1").textContent, "second1");
+      }
+      assert(!q("[data-add]"));
+      assert(!w.location.hash.includes("private"));
+      q("[data-section=Files]").click();
+      assert.match(w.location.hash, /section=Files/);
+      assert(!w.location.hash.includes("conductor"));
+    },
+  );
+}
+
+test("spec comparisons restore both revisions, escape text and preserve drafts across layout changes", async (t) => {
+  const versions = ["<img>\n", "new", "new"].map((text, i) => ({
+    text,
+    revision: i + 1,
+    path: "spec.md",
+    blob: String(i),
+    recorded_at_ms: i,
+  }));
+  const { q, w, until, mount } = viewer(
+    t,
+    "#ref=kid&view=Workspace&section=Specs&conductor=owner&revision=3&base=1&mode=split",
+    (_, path) =>
+      path === "/prototype/workspace"
+        ? {
+            run: "kid",
+            root: "r",
+            offers: ["comment"],
+            spec: {
+              history: {
+                conductors: [
+                  { conductor_run_id: "owner", versions },
+                  {
+                    conductor_run_id: "other",
+                    versions: [{ ...versions[0], revision: 4 }],
+                  },
+                ],
+              },
+            },
+          }
+        : { data: [run("kid")] },
+  );
+  t.after(mount());
+  await until(() => q(".diffbox"));
+  assert.equal(q(".diffbox tbody tr").children.length, 4);
+  assert.match(q(".diffbox .removed").textContent, /<img>/);
+  assert(!q(".diffbox img"));
+  assert.match(q(".diffbox .added").textContent, /No final newline/);
+  q("[data-add]").click();
+  q("fieldset textarea").value = "private note";
+  q('[data-mode="unified"]').click();
+  assert.match(w.location.hash, /base=1&mode=unified/);
+  assert.equal(q(".diffbox tbody tr").children.length, 3);
+  const select = q(".spec-compare select");
+  assert.equal(select.options.length, 2);
+  select.value = "2";
+  select.dispatchEvent(new w.Event("change"));
+  assert.match(q(".spec-compare").textContent, /No text changes/);
+  assert.match(w.location.hash, /base=2/);
+  q(".spec-compare [data-close]").click();
+  assert.equal(q("fieldset textarea").value, "private note");
+  assert(!q(".diffbox"));
+  assert(!w.location.hash.includes("base="));
+  assert(!w.location.hash.includes("private"));
+  q(".spec-compare [data-compare]").click();
+  assert.match(w.location.hash, /base=2/);
+  q(".spec-compare [data-swap]").click();
+  assert.match(w.location.hash, /revision=2&base=3/);
+  assert(!q("[data-add]"));
+});
+
+test("an unavailable base is never substituted with a revision by another writer", async (t) => {
+  const { q, until, mount } = viewer(
+    t,
+    "#ref=kid&view=Workspace&section=Specs&conductor=one&revision=2&base=1",
+    (_, path) =>
+      path === "/prototype/workspace"
+        ? {
+            run: "kid",
+            root: "r",
+            spec: {
+              history: {
+                conductors: ["two", "one"].map((conductor_run_id, i) => ({
+                  conductor_run_id,
+                  versions: [
+                    { revision: i + 1, path: "spec.md", text: "hello" },
+                  ],
+                })),
+              },
+            },
+          }
+        : { data: [run("kid")] },
+  );
+  t.after(mount());
+  await until(() => q(".spec-compare"));
+  assert.match(q(".spec-compare").textContent, /Base revision unavailable/);
+  assert(!q(".diffbox"));
+  q(".spec-compare [data-close]").click();
+  assert(!q(".reader").hidden);
 });

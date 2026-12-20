@@ -42,6 +42,10 @@ Open `#ref=<run>&view=Workspace` to browse the run’s workspace. Files loads th
 
 Changes lists recorded snapshots and their diffs. Specs shows recorded spec revisions. Both use the root run returned by the scoped run lookup and the existing Centurion store readers. Configure `EXPLORER_CENTURION`, `EXPLORER_CENTURION_STORE` and the matching `EXPLORER_CENTURION_DATABASE` to enable history. Full workspace opens the existing Explorer page. Back returns to the previous selection. File previews are local to this view and their contents stay out of links and saved navigation.
 
+Copy link remembers the selected workspace section. In Specs it includes the conductor run ID and revision number. The link opens only that revision, even if another conductor recorded the same number. Use **Open revision** below a reply to follow the answer, then **Back** to return. A revision that answers a batch also links to its original comments. File contents, draft text and filter text stay out of the link.
+
+**Compare revisions** compares the selected revision to the previous one from the same conductor, or the next one for the oldest revision. Choose a different base or use **Swap** to reverse the comparison. The right side owns the comments and actions below the table. Narrow panels start in Unified mode. Copy link remembers both revisions and the layout. Large comparisons use the same limits as workflow comparisons. Close the comparison to read the selected source.
+
 Specs groups comments and replies by conductor, file and recorded content. Select a revision to inspect its quoted lines, suggested edits and replies. On the latest revision, local actions with the `comment` grant allow up to 64 remarks, replacements, insertions or deletions per batch. Drafts stay in memory while switching revisions within Workspace. Leaving Workspace clears them. Send or discard drafts before reviewing readiness with the `ready` grant.
 
 Review shows the exact quotes read from the store. Confirmation checks the revision, content and grant again. If the revision has changed, refresh and draft on the new revision. Marking a spec ready is separate from approving a gate.

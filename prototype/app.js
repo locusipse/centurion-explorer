@@ -95,6 +95,7 @@ export function mountApp(
     pending = "",
     generation = 0;
   const positions = new Map();
+  const specDrafts = new Map();
   const eventsView = timelineView({
     workspace,
     current: () => ({ g, s }),
@@ -210,6 +211,7 @@ export function mountApp(
       tab,
       ...(state.sel >= 0 ? { sel: sets[state.i].nodes[state.sel].id } : {}),
       ...(event ? { event } : {}),
+      ...(view === "Workspace" ? state.workspace : {}),
       ...(view === "Evidence" && state.evidenceActivity
         ? { activity: state.evidenceActivity }
         : {}),
@@ -258,6 +260,7 @@ export function mountApp(
     if (changed || next.event !== old?.event) {
       record = recordKey = undefined;
     }
+    if (changed || next.view !== "Workspace") specDrafts.clear();
     s = next;
     g = sets[s.i];
     syncWatch();
@@ -704,6 +707,17 @@ export function mountApp(
         reader,
         destination(runPath() + "/workspace", "Full workspace"),
         signal,
+        {
+          drafts: specDrafts,
+          selection: s.workspace,
+          remember(selection, push) {
+            if (!panel.isConnected || s.view !== "Workspace") return;
+            if (push) navigation.flush();
+            s.workspace = selection;
+            navigation.write(hash(s), push);
+            updateArrows();
+          },
+        },
       );
     }
     if (s.view === "Summary") return summary();
