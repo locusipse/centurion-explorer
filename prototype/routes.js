@@ -4,6 +4,16 @@ export function route(ref, options = {}) {
 }
 export function resolve(hash, sets, base) {
   const p = paramsOf(hash);
+  if (p.get("view") === "Workflows")
+    return {
+      view: "Workflows",
+      query: p.get("q") || "",
+      name: p.get("name"),
+      version: p.get("version"),
+      file: p.get("file"),
+      left: p.get("left"),
+      mode: p.get("mode"),
+    };
   if (p.get("view") === "Overview") return { view: "Overview" };
   const ref = p.get("ref") ?? sets[0]?.ref;
   const d = sets.find((d) => d.ref === ref);

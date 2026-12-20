@@ -64,7 +64,11 @@ function viewer(t, hash, source) {
   w.fetch = async (path) => ({
     ok: true,
     json: async () =>
-      w.JSON.parse(JSON.stringify(await source(new URL(path).searchParams))),
+      w.JSON.parse(
+        JSON.stringify(
+          await source(new URL(path).searchParams, new URL(path).pathname),
+        ),
+      ),
   });
   const script = w.document.createElement("script");
   script.textContent = readFileSync(
@@ -832,4 +836,90 @@ test("evidence links stay scoped to the selected activity and exact call", async
   click("back");
   await until(() => q("[data-inspect]"));
   assert.equal(q(".evidence select").value, "agent");
+});
+
+test("workflow discovery groups installed versions and keeps the filter across Back", async (t) => {
+  const versions = [
+    { name: "audit", version: 2, published: false },
+    { name: "audit", version: 5, published: true, history: true },
+    { name: "other", version: 1 },
+  ];
+  const { w, mount, click, q, until } = viewer(t, "#ref=r", (_, path) =>
+    path === "/prototype/workflows" ? { versions } : { data: [run("r")] },
+  );
+  t.after(mount());
+  await until(() => q(".card"));
+  click("workflows");
+  await until(() => q(".workflows h2"));
+  assert(
+    q(
+      '[data-name="audit"][data-version="5"][data-left="2"]',
+    ).textContent.includes("v2"),
+  );
+  assert(q('a[href$="/bundles/audit/5/runs"]'));
+  assert(!q('a[href$="/bundles/audit/2/runs"]'));
+  const input = q(".workflows input");
+  input.value = "OTH";
+  input.dispatchEvent(new w.Event("input"));
+  assert.equal(q(".workflows h2").textContent, "other");
+  assert.match(w.location.hash, /view=Workflows&q=OTH/);
+  click("overview");
+  click("back");
+  await until(() => q(".workflows h2"));
+  assert.equal(q(".workflows input").value, "OTH");
+});
+
+test("workflow reader, comparison and Back preserve the file, versions and search", async (t) => {
+  const versions = [1, 2].map((version) => ({ name: "gate", version }));
+  const files = [
+    { id: "entry", label: "Entry script", language: "Lua" },
+    { id: "contract", label: "Input contract", language: "JSON" },
+  ];
+  const { mount, q, click, until, w } = viewer(
+    t,
+    "#view=Workflows&q=gate",
+    (p, path) => {
+      if (path === "/prototype/workflows") return { versions };
+      if (path !== "/prototype/workflow") return { data: [] };
+      const selected = files.find((f) => f.id === p.get("file"));
+      if (!p.has("left"))
+        return {
+          files,
+          selected,
+          source: selected.id === "contract" ? '{"ok":true}' : "return 42",
+          available: true,
+        };
+      return {
+        file: selected,
+        files,
+        mode: p.get("view"),
+        left: Number(p.get("left")),
+        right: Number(p.get("right")),
+        rows: [{ right: { number: 1, sign: "+", text: "<img src=x>\n" } }],
+      };
+    },
+  );
+  t.after(mount());
+  await until(() => q("[data-version]"));
+  q("[data-version]").click();
+  await until(() => q(".reader"));
+  assert.match(q(".reader").textContent, /return 42/);
+  q('[data-file="contract"]').click();
+  await until(() => q(".reader"));
+  assert.match(q(".reader").textContent, /true/);
+  q("[data-compare]").click();
+  await until(() => q(".diffbox"));
+  assert(!q(".diffbox img"));
+  assert.match(q(".diffbox").textContent, /<img src=x>/);
+  q('[data-mode="unified"]').click();
+  await until(() => q(".diffbox"));
+  q("[data-swap]").click();
+  await until(() => q(".diffbox"));
+  assert.match(
+    w.location.hash,
+    /q=gate&name=gate&version=1&file=contract&left=2&mode=unified/,
+  );
+  click("back");
+  await until(() => q('[data-field="left"]')?.value === "1");
+  assert.equal(q('[data-mode="unified"]').getAttribute("aria-pressed"), "true");
 });

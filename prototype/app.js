@@ -1,3 +1,4 @@
+import { workflows, workflowHash } from "./workflows.js";
 import { evidenceView, evidenceStyles } from "./evidence.js";
 import { completion, retainedView, hasRunDocuments } from "./retained.js";
 import { workspaceView, workspaceStyles } from "./workspace.js";
@@ -194,6 +195,7 @@ export function mountApp(
   apply(navigation.value);
   pending = navigation.initial;
   function hash(state) {
+    if (state.view === "Workflows") return workflowHash(state);
     if (state.view === "Overview") return "#view=Overview";
     if (state.view === "Compare")
       return makeRoute(state.ref || sets[state.i].ref, {
@@ -259,7 +261,7 @@ export function mountApp(
     g = sets[s.i];
     syncWatch();
     app.className = "explorer";
-    if (s.error || s.view === "Overview") {
+    if (s.error || s.view === "Overview" || s.view === "Workflows") {
       activity.reset();
       observer?.disconnect();
       dispose?.();
@@ -267,7 +269,23 @@ export function mountApp(
       $("inspect").replaceChildren();
       $("head").replaceChildren();
       $("content").className = "";
-      if (s.view === "Overview") {
+      if (s.view === "Workflows") {
+        $("head").innerHTML = "<div class=heading><h1>Workflows</h1></div>";
+        $("content").innerHTML =
+          '<section class="review evidence workflows"></section>';
+        workflows(
+          $("content").firstChild,
+          api,
+          s,
+          destination,
+          signal,
+          () => navigation.write(hash(s)),
+          restore?.scroll,
+          reader,
+          (options) =>
+            go({ view: "Workflows", query: s.query, ...options }, true),
+        );
+      } else if (s.view === "Overview") {
         $("head").innerHTML = "<div class=heading><h1>Run overview</h1></div>";
         $("content").innerHTML = overview(
           sets,
@@ -381,9 +399,11 @@ export function mountApp(
       divider() +
       `<div class="crumb">${btn("datasets", "Runs")}${g ? icon("ChevronRight", 13) + parentButton() + "<b>" + esc(g.ref.slice(-8)) + "</b>" : ""}</div>` +
       space +
+      (g || s.view === "Workflows"
+        ? tool("permalink", "Copy", "Copy link")
+        : "") +
       (g
-        ? tool("permalink", "Copy", "Copy link") +
-          `<a class="compare" target="_blank" rel="noopener" href="${esc(api + runPath() + "/flow")}">Current UI ${icon("ExternalLink", 14)}</a>`
+        ? `<a class="compare" target="_blank" rel="noopener" href="${esc(api + runPath() + "/flow")}">Current UI ${icon("ExternalLink", 14)}</a>`
         : "") +
       `<button class="search" data-act="search" aria-label="Search workspace">${icon("Search")}<span>Search</span><kbd>⌘ K</kbd></button>` +
       (g && !wideView()
@@ -447,7 +467,8 @@ export function mountApp(
     $("runs").innerHTML =
       runs.map(runRow).join("") || "<p>No matches on this page.</p>";
     $("runs").scrollTop = old;
-    $("matches").textContent = runs.length + (runs.length === 1 ? " run" : " runs");
+    $("matches").textContent =
+      runs.length + (runs.length === 1 ? " run" : " runs");
     root.querySelector("[data-act=lookup]").hidden = !term;
   }
   function sidebar() {
@@ -457,8 +478,8 @@ export function mountApp(
     $("navcontent").innerHTML =
       '<nav aria-label="Explorer">' +
       btn("overview", "Overview", "", active(s.view === "Overview")) +
-      btn("datasets", "Runs", "", active(s.view !== "Overview")) +
-      destination("bundles", "Workflows") +
+      btn("datasets", "Runs", "", active(!!g)) +
+      btn("workflows", "Workflows", "", active(s.view === "Workflows")) +
       (evals ? destination("evals", "Evaluations") : "") +
       "</nav>" +
       '<input type=search id=find placeholder="Workflow or run ID" aria-label="Search this page or open a run ID">' +
@@ -546,13 +567,7 @@ export function mountApp(
       (g.bundle
         ? field(
             "Workflow",
-            destination(
-              "bundles/" +
-                encodeURIComponent(g.bundle) +
-                "/" +
-                encodeURIComponent(g.version),
-              g.bundle + " v" + g.version,
-            ),
+            btn("definition", g.bundle + " v" + g.version, "", "textlink"),
           )
         : "") +
       (g.parent
@@ -1278,6 +1293,15 @@ export function mountApp(
       storeCamera();
       return navigation.go(a === "back" ? -1 : 1);
     }
+    if (a === "definition" && g?.bundle)
+      return go(
+        { view: "Workflows", name: g.bundle, version: g.version },
+        true,
+      );
+    if (a === "workflows") {
+      if (compact) navHide = true;
+      return go({ view: "Workflows" }, true);
+    }
     if (a === "overview") {
       if (compact) navHide = true;
       return go({ view: "Overview" }, true);
@@ -1508,6 +1532,12 @@ export function mountApp(
       ingest(result.data);
       const target = pending || workspace.getHash();
       const next = resolve(target, sets, base);
+      if (!force && s?.view === "Workflows" && next.view === "Workflows") {
+        revision = result.revision;
+        sidebar();
+        status("Live");
+        return;
+      }
       const same =
         (s?.view === "Overview" && next.view === "Overview") ||
         (g && g.ref === next.ref);

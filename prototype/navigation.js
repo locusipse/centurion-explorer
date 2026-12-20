@@ -21,6 +21,26 @@ export const styles = `
 #runs p,.pager{font-size:12px;color:var(--dim)}
 .explorer .views{gap:14px}
 .explorer .views .destination{padding-bottom:3px}
+.workflows .controls h2{margin:0}
+.workflows .controls label{font-size:12px;color:var(--dim)}
+.workflows .files{padding:12px 0;border-block:1px solid var(--line);gap:6px}
+.workflows .files button{white-space:normal;overflow-wrap:anywhere;height:auto;min-height:34px;text-align:left;flex-wrap:wrap}
+.workflows .files small{font-size:11px}
+.workflows button[aria-pressed=true]{background:var(--tint);color:var(--accent);border-color:var(--accent)}
+.workflows .reader{height:clamp(280px,52vh,720px);border-radius:8px;border:1px solid var(--line)}
+.workflows .preview>small{margin-top:9px;font-family:monospace}
+.workflows .diffbox{max-height:54vh;overflow:auto;border-radius:8px;border:1px solid var(--line)}
+.workflows .diffbox th{position:sticky;top:0;background:var(--muted);padding:10px;font-size:12px}
+.workflows .diffbox .num{width:42px}
+.workflows .diffbox td{vertical-align:top;padding:5px;line-height:1.55;font-size:12px}
+.workflows .diffbox code{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace}
+.workflows .diffbox .lineno{text-align:right;color:var(--dim);background:var(--muted);user-select:none}
+.workflows .diffbox .added{background:#e6f6ed;color:#125034}
+.workflows .diffbox .removed{background:#fff0ed;color:#862b20}
+@media(max-width:700px){.workflows .diffbox table:has(th[colspan]){min-width:660px}.review.workflows{padding:12px}}
+.workflows input{min-width:0;flex:1 1 220px;max-width:390px;font:inherit;border:1px solid var(--line);border-radius:7px;padding:9px 12px}
+.workflows .tile header strong{margin:0;font-size:14px}
+.workflows .tile header small{padding:2px 8px;border-radius:6px;background:var(--muted)}
 .explorer .event.exact{box-shadow:inset 3px 0 var(--accent);background:var(--tint)}
 #navcontent .row.run small{line-height:1.45}
 #navcontent .row.run.active{border-left:3px solid var(--accent)}

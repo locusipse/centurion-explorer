@@ -1,7 +1,7 @@
-import { bundleComparison } from "./bundle-diff.js";
+import { bundleComparison, comparisonData } from "./bundle-diff.js";
 import { dashboard } from "./dashboard.js";
 import { configuredEvalRunner, serveEvals } from "./evals.js";
-import { bundleList, bundlePage, bundleRunHistory, bundleUrl, catalog, definitionNames } from "./bundles.js";
+import { bundleFile, bundleList, bundlePage, bundleRunHistory, bundleUrl, catalog, definitionNames } from "./bundles.js";
 import { availableOutputs, outputPage, readOutput } from "./output.js";
 import { artifacts, retainedBytes } from "./artifact.js";
 import { captureReasons, loadRecording, receiptDigest, sessionCall } from "./recording.js";
@@ -282,6 +282,32 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       return;
     }
     if (!policyPath && process.env.EXPLORER_PROTOTYPE === "1" && req.method === "GET") {
+      if (url.pathname === "/prototype/workflow") {
+        const p = url.searchParams;
+        const name = p.get("name");
+        const version = Number(p.get("version"));
+        if (!name || !Number.isSafeInteger(version) || version < 1) {
+          res.writeHead(400).end();
+          return;
+        }
+        const file = p.get("file") ?? "entry";
+        const data = p.has("left")
+          ? await comparisonData(local.socket, local.scope, name, version, p)
+          : await bundleFile(local.socket, local.scope, name, version,
+              file.startsWith("module:") ? "module" : file,
+              file.startsWith("module:") ? file.slice(7) : null);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+          .end(JSON.stringify(data));
+        return;
+      }
+      if (url.pathname === "/prototype/workflows") {
+        const bundles = await catalog(local.socket, local.scope);
+        const versions = bundles?.map(({ name, version, published, definition_id }) => ({
+          name, version, published, history: Boolean(definition_id),
+        })) ?? null;
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ versions }));
+        return;
+      }
       if (url.pathname === "/prototype/evidence") {
         const run = url.searchParams.get("run");
         if (!run) {

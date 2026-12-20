@@ -53,3 +53,9 @@ To verify against real records, follow the [document handoff guide](../docs/guid
 ### Process evidence
 
 Open `#ref=<run>&view=Evidence` to review recorded calls, filter by activity and open an exact call in the graph or logs. The activity filter follows copied links and Back. Refresh checks for live terminal sessions, process output, terminal recordings and artifacts. Availability depends on the configured terminal socket and recording directory. Explorer verifies files before offering links and checks again when opened. The index omits captured arguments, file contents and output text. Usage shows recorded measurements only, excluding reused calls.
+
+### Workflows
+
+Open `#view=Workflows` to browse the installed versions visible to the daemon scope. Search filters names across the catalog and saves the query in the link. Refresh reloads the catalog. Open **Source & contract** for the installed entry script, Lua modules, JSON input contract and metadata. A run’s Summary opens its own version. The shared reader supports syntax highlighting, plain text, copy and expansion. Run history opens in the standard viewer.
+
+**Compare versions** shows changes to the entry script, contract and modules. Pick a base and comparison version, swap them, or open a file on either available side. Side by side and Unified share the standard viewer’s comparison limits and contract key ordering. Copy link includes the workflow name, version, selected file, comparison and search query. Source text stays out of the URL.
