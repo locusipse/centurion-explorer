@@ -1,5 +1,7 @@
 # Explorer D3 prototype
 
+See the [workflow parity review and acceptance checks](PARITY.md) for coverage and remaining standard viewer links.
+
 From the repository root, run `npm ci && npm run build`, then `npm --prefix prototype ci && npm --prefix prototype run build`. The second build writes separate assets in dist. The standard viewer remains available.
 
 Start the local server with `EXPLORER_PROTOTYPE=1 EXPLORER_SOCKET=/path/to/centurion.db.sock PORT=48188 node dist/server.js`. Open [the prototype](http://127.0.0.1:48188/prototype) or [run history](http://127.0.0.1:48188/runs). Use a trusted local daemon. The prototype pages through root and child runs in groups of 50. It can show captured prompts where full capture is enabled. Hosted mode excludes these routes.
