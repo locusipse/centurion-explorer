@@ -1,4 +1,13 @@
 export const styles = `
+.retained{padding:12px 14px;display:grid;gap:6px;overflow-wrap:anywhere;font-size:12px}
+.retained select{display:block;width:100%;min-width:0;padding:7px;border:1px solid var(--line);border-radius:6px;background:white;margin:5px 0}
+.retained>*{min-width:0}
+.retained summary{cursor:pointer;color:var(--dim)}
+.retained details code{white-space:normal;overflow-wrap:anywhere}
+.retained [role=status]{font-weight:600}
+.retained-reader{flex:1;min-height:220px}
+.retained-reader .document{padding:12px}
+
 #navcontent{display:flex;flex-direction:column;min-height:0;padding-bottom:8px;scrollbar-gutter:auto}
 #runs{flex-grow:2;flex-basis:62%}
 #outline{border-top:1px solid var(--line)}
@@ -26,6 +35,9 @@ export const styles = `
 .explorer #head .views{scrollbar-width:thin}
 #inspect>.views{justify-content:space-between;gap:5px;padding:0 12px;flex-wrap:wrap;margin-top:4px}
 #inspect>.views button{font-size:12px}
+#inspect>.views:has([data-act="tab:Documents"]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));row-gap:0}
+#inspect>.views:has([data-act="tab:Documents"]):has(:nth-child(4):last-child){grid-template-columns:repeat(4,auto)}
+#inspect>.views:has([data-act="tab:Documents"]) button{justify-content:center;padding-inline:0}
 #inspect .notice{color:var(--dim);font-size:12px;line-height:1.55;background:var(--muted);padding:10px 12px;border-radius:8px;margin:10px 0;overflow-wrap:anywhere}
 .call-controls{margin-bottom:12px}
 .insbody.payload{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:0}

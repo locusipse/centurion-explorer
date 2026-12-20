@@ -647,3 +647,133 @@ test("workspace reads files on demand, ignores stale reads and preserves stage n
   await until(() => q(".card"));
   assert.match(w.location.hash, /sel=second/);
 });
+
+test("retained documents verify exact bytes before linking to a producer and preserve the selection", async (t) => {
+  const { createHash, webcrypto } = await import("node:crypto");
+  const text = "# Notes\r\nthreshold ≥ 80\r\n";
+  const doc = {
+    name: "notes.md",
+    text,
+    sha256: createHash("sha256").update(text).digest("hex"),
+  };
+  const data = run("a", "Completed");
+  for (const [i, node] of data.nodes.entries()) {
+    node.activity = "activity-" + i;
+    node.first = node.last = i + 1;
+    Object.assign(data.events[i], {
+      kind: "activity.completed",
+      stageId: node.id,
+      attempt: "attempt-" + i,
+    });
+  }
+  const { mount, q, w, until, click } = viewer(
+    t,
+    "#ref=a&sel=second&tab=Documents",
+    () => ({ data: [data] }),
+  );
+  w.EventSource = FakeStream;
+  Object.defineProperty(w, "crypto", { value: webcrypto });
+  w.TextEncoder = TextEncoder;
+  const send = (i, receipt) =>
+    FakeStream.all.at(-1).onmessage({
+      data: JSON.stringify({
+        type: "activity.completed",
+        sequence: i + 1,
+        activity_id: "activity-" + i,
+        payload: {
+          attempt_id: "attempt-" + i,
+          result: { document_receipt_v1: receipt },
+        },
+      }),
+    });
+  const input = {
+    ...doc,
+    source: { activity_id: "activity-0", attempt_id: "attempt-0" },
+  };
+  t.after(mount());
+  await until(() => q(".notice")?.textContent.includes("Loading retained"));
+  send(1, { inputs: [input, { ...input, text: "tampered" }] });
+  await until(() => q(".producer")?.textContent === "Checking producer…");
+  send(0, { outputs: [doc] });
+  assert.match(q(".retained").textContent, /SHA-256 verified/);
+  assert.equal(q(".retained-reader h1").textContent, "Notes");
+  q(".producer button").click();
+  assert.match(w.location.hash, /sel=first.*doc=outputs-0.*attempt=attempt-0/);
+  send(0, { outputs: [doc] });
+  await until(() => q(".retained")?.textContent.includes("verified"));
+  click("back");
+  await until(() => q(".notice")?.textContent.includes("Loading retained"));
+  send(1, { inputs: [input, { ...input, text: "tampered" }] });
+  const select = q(".retained select");
+  select.value = "inputs-1";
+  select.dispatchEvent(new w.Event("change"));
+  send(1, { inputs: [input, { ...input, text: "tampered" }] });
+  await until(() => q(".retained")?.textContent.includes("mismatch"));
+  assert.equal(q(".producer button"), null);
+  assert(!w.location.hash.includes("tampered"));
+});
+
+test("run input links open the matching submitted document only after checking the native start event", async (t) => {
+  const { createHash, webcrypto } = await import("node:crypto");
+  const text = "# Submitted\n\nBoundary at 80.";
+  const doc = {
+    name: "spec.md",
+    text,
+    source: "run-input",
+    sha256: createHash("sha256").update(text).digest("hex"),
+  };
+  const input = { documents_v1: [{ ...doc, name: "other.md" }, doc] };
+  const data = run("r", "Completed");
+  Object.assign(data.nodes[0], {
+    id: "workflow.started",
+    first: 1,
+    last: 1,
+    kind: "workflow",
+    input: { prompt: JSON.stringify(input) },
+  });
+  Object.assign(data.nodes[1], { activity: "review", first: 2, last: 2 });
+  Object.assign(data.events[0], {
+    kind: "workflow.started",
+    stageId: "workflow.started",
+  });
+  Object.assign(data.events[1], { kind: "activity.completed", attempt: "a" });
+  const { mount, q, w, until, click } = viewer(
+    t,
+    "#ref=r&sel=second&tab=Documents",
+    () => ({ data: [data] }),
+  );
+  w.EventSource = FakeStream;
+  Object.defineProperty(w, "crypto", { value: webcrypto });
+  w.TextEncoder = TextEncoder;
+  const send = (record) =>
+    FakeStream.all.at(-1).onmessage({ data: JSON.stringify(record) });
+  const finish = () =>
+    send({
+      type: "activity.completed",
+      sequence: 2,
+      activity_id: "review",
+      payload: {
+        attempt_id: "a",
+        result: { document_receipt_v1: { inputs: [doc] } },
+      },
+    });
+  const start = (value) =>
+    send({ type: "workflow.started", sequence: 1, payload: { input: value } });
+  t.after(mount());
+  await until(() => q(".notice"));
+  finish();
+  await until(() => q(".producer")?.textContent === "Checking run input…");
+  start(JSON.stringify(input));
+  assert.equal(q(".producer button"), null);
+  click("tab:Documents");
+  finish();
+  await until(() => q(".producer")?.textContent === "Checking run input…");
+  start(input);
+  q(".producer button").click();
+  start(input);
+  assert.match(w.location.hash, /sel=workflow.started.*doc=inputs-1/);
+  assert(!w.location.hash.includes("attempt="));
+  assert.equal(q(".retained-reader h1").textContent, "Submitted");
+  assert.match(q(".retained details").textContent, /^[^ ]* SHA-256/);
+  assert(q(".retained details").textContent.includes(doc.sha256));
+});

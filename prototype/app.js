@@ -1,3 +1,4 @@
+import { completion, retainedView, hasRunDocuments } from "./retained.js";
 import { workspaceView, workspaceStyles } from "./workspace.js";
 import { overview, comparison, reviewStyles, failure } from "./review.js";
 import {
@@ -205,6 +206,9 @@ export function mountApp(
       tab,
       ...(state.sel >= 0 ? { sel: sets[state.i].nodes[state.sel].id } : {}),
       ...(event ? { event } : {}),
+      ...(tab === "Documents" && state.documentId
+        ? { doc: state.documentId }
+        : {}),
       ...(state.attempt ? { attempt: state.attempt } : {}),
       ...(state.call != null ? { call: state.call } : {}),
       ...(state.format ? { format: state.format } : {}),
@@ -849,16 +853,44 @@ export function mountApp(
         "Attempts",
         "Input",
         "Output",
+        ...(completion(g, n) ? ["Documents"] : []),
         ...(s.tab === "Failure" ? ["Failure"] : []),
         "Events",
       ];
-    return ["Details", ...(n.input ? ["Input"] : []), "Events"];
+    return [
+      "Details",
+      ...(n.input ? ["Input"] : []),
+      ...(hasRunDocuments(n) ? ["Documents"] : []),
+      "Events",
+    ];
   }
   function docFor() {
     return [n.label + " / prompt", n.input.prompt, "Markdown"];
   }
   function inspector(restore) {
     const b = workspace.inspect(n, tabs, s, kindIcon);
+    if (s.tab === "Documents") {
+      activity.reset();
+      stopEvent = retainedView(
+        b,
+        g,
+        n,
+        s,
+        api + runPath() + "/events",
+        reader,
+        (parent, doc, attempt) => {
+          dismiss();
+          openRef(g.ref, {
+            view: parent === n ? s.view : "Graph",
+            sel: parent.id,
+            tab: "Documents",
+            doc,
+            ...(attempt ? { attempt } : {}),
+          });
+        },
+      );
+      return;
+    }
     if (n.activity && s.tab !== "Events") return activity.show(restore);
     activity.reset();
     if (["JSON", "Notes", "Input"].includes(s.tab))
@@ -1252,7 +1284,17 @@ export function mountApp(
       return;
     }
     if (a === "tab") {
-      go({ ...s, tab: v, format: undefined });
+      if (v === "Documents")
+        return go({
+          ...s,
+          tab: v,
+          documentId: undefined,
+          attempt: completion(g, n)?.attempt,
+          call: undefined,
+          event: undefined,
+          format: undefined,
+        });
+      go({ ...s, tab: v, format: undefined, documentId: undefined });
       return;
     }
     if (a === "view") {

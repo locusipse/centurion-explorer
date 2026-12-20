@@ -41,3 +41,11 @@ Open `#ref=<run>&view=Compare` to suggest the latest completed execution of the 
 Open `#ref=<run>&view=Workspace` to browse the run’s workspace. Files loads the live tree from the daemon and requests file contents only when selected. Refresh rereads the listing. Markdown, Lua and JSON use the shared reader. Binary files show their byte count.
 
 Changes lists recorded snapshots and their diffs. Specs shows recorded spec revisions. Both use the root run returned by the scoped run lookup and the existing Centurion store readers. Configure `EXPLORER_CENTURION`, `EXPLORER_CENTURION_STORE` and the matching `EXPLORER_CENTURION_DATABASE` to enable history. Full workspace opens the existing Explorer page. Back returns to the previous selection. File previews are local to this view and their contents stay out of links and saved navigation.
+
+### Retained documents
+
+Open Documents on a completed activity to read its receipt from the recorded completion event. The inspector checks the selected document’s original UTF-8 bytes against its recorded SHA-256 digest. A verified input links to the run input or an earlier producer only when the recorded source, name, digest and text match. An activity source must also match the named attempt. Back returns to the consumer. Captured calls remain under Input and Output.
+
+A document link adds `tab=Documents&doc=inputs-0` or `tab=Documents&doc=outputs-0` to a stage link. The index is zero-based within the receipt. Document contents stay out of navigation state.
+
+To verify against real records, follow the [document handoff guide](../docs/guides/stage-documents.md) with a Centurion engine build that supports `serve --remote-contracts`. Enable the prototype on the Explorer instance reading the saved database. Select Reviewer → Documents. Both inputs should verify. Open run input should show the original spec under Run started → Documents, even after the working copy changed. Input remains available for the complete submitted value. Select plan.json and follow Open producer to the matching Planner output. Back should restore the Reviewer document and format.

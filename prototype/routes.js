@@ -43,9 +43,15 @@ export function resolve(hash, sets, base) {
   if (["Summary", "Graph", "Timeline", "Lua", "Workspace"].includes(view))
     state.view = view;
   if (
-    ["Details", "Attempts", "Input", "Output", "Failure", "Events"].includes(
-      tab,
-    )
+    [
+      "Details",
+      "Attempts",
+      "Input",
+      "Output",
+      "Documents",
+      "Failure",
+      "Events",
+    ].includes(tab)
   )
     state.tab = tab;
   if (
@@ -54,10 +60,13 @@ export function resolve(hash, sets, base) {
     ["Payload", "Event"].includes(p.get("format"))
   )
     state.format = p.get("format");
-  if (d.nodes[state.sel]?.activity) {
+  if (d.nodes[state.sel]?.activity || tab === "Documents") {
+    if (tab === "Documents") state.documentId = p.get("doc");
     if (p.has("attempt")) state.attempt = p.get("attempt");
     if (p.has("call")) state.call = p.get("call");
-    if (["Markdown", "Text", "Preview", "JSON"].includes(p.get("format")))
+    if (
+      ["Markdown", "Text", "Preview", "JSON", "Lua"].includes(p.get("format"))
+    )
       state.format = p.get("format");
   }
   return state;
