@@ -38,9 +38,14 @@ export function resolve(hash, sets, base) {
     state.view = "Timeline";
     state.tab = "Events";
   }
+  if (p.get("view") === "Evidence") state.evidenceActivity = p.get("activity");
   const view = p.get("view"),
     tab = p.get("tab");
-  if (["Summary", "Graph", "Timeline", "Lua", "Workspace"].includes(view))
+  if (
+    ["Summary", "Graph", "Timeline", "Lua", "Workspace", "Evidence"].includes(
+      view,
+    )
+  )
     state.view = view;
   if (
     [

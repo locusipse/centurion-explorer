@@ -777,3 +777,59 @@ test("run input links open the matching submitted document only after checking t
   assert.match(q(".retained details").textContent, /^[^ ]* SHA-256/);
   assert(q(".retained details").textContent.includes(doc.sha256));
 });
+
+test("evidence links stay scoped to the selected activity and exact call", async (t) => {
+  const d = run("r", "Completed");
+  d.nodes[0].activity = "agent";
+  const call = {
+    id: 43,
+    position: 0,
+    activity: "agent",
+    attempt: "try-2",
+    capability: "agent.run",
+    state: "finished",
+    capture: "full",
+    usage: { vendor: "Claude", metrics: [{ label: "Input tokens", value: 0 }] },
+    files: [],
+    recording: false,
+    output: true,
+  };
+  const { mount, w, until, q, click } = viewer(
+    t,
+    "#ref=r&view=Evidence",
+    (p) =>
+      p.has("activity")
+        ? [{ ...effect(43, "try-2"), activity_id: "agent" }]
+        : p.has("run")
+          ? {
+              run: "r",
+              calls: [call],
+              terminals: [
+                {
+                  session_id: "watch",
+                  activity_id: "agent",
+                  attempt_id: "try-2",
+                },
+              ],
+            }
+          : { data: [d] },
+  );
+  t.after(mount());
+  await until(() => q("[data-inspect]"));
+  assert.equal(q(".metrics b").textContent, "0");
+  assert.match(q(".records header").textContent, /Call #0/);
+  assert(q('a[href$="/runs/r/terminals/watch?attempt=try-2"]'));
+  assert(q('a[href$="/runs/r/logs/output/43"]'));
+  assert(q('a[href$="/runs/r/logs?activity=agent#call-43"]'));
+  assert(!q('a[href*="/recordings/"]'));
+  const select = q(".evidence select");
+  select.value = "agent";
+  select.dispatchEvent(new w.Event("change"));
+  assert.match(w.location.hash, /activity=agent/);
+  q("[data-inspect]").click();
+  await until(() => q(".card"));
+  assert.match(w.location.hash, /sel=first.*attempt=try-2.*call=43/);
+  click("back");
+  await until(() => q("[data-inspect]"));
+  assert.equal(q(".evidence select").value, "agent");
+});

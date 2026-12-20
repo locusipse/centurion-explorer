@@ -49,3 +49,7 @@ Open Documents on a completed activity to read its receipt from the recorded com
 A document link adds `tab=Documents&doc=inputs-0` or `tab=Documents&doc=outputs-0` to a stage link. The index is zero-based within the receipt. Document contents stay out of navigation state.
 
 To verify against real records, follow the [document handoff guide](../docs/guides/stage-documents.md) with a Centurion engine build that supports `serve --remote-contracts`. Enable the prototype on the Explorer instance reading the saved database. Select Reviewer → Documents. Both inputs should verify. Open run input should show the original spec under Run started → Documents, even after the working copy changed. Input remains available for the complete submitted value. Select plan.json and follow Open producer to the matching Planner output. Back should restore the Reviewer document and format.
+
+### Process evidence
+
+Open `#ref=<run>&view=Evidence` to review recorded calls, filter by activity and open an exact call in the graph or logs. The activity filter follows copied links and Back. Refresh checks for live terminal sessions, process output, terminal recordings and artifacts. Availability depends on the configured terminal socket and recording directory. Explorer verifies files before offering links and checks again when opened. The index omits captured arguments, file contents and output text. Usage shows recorded measurements only, excluding reused calls.

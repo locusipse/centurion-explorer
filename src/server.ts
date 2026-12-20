@@ -282,6 +282,17 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       return;
     }
     if (!policyPath && process.env.EXPLORER_PROTOTYPE === "1" && req.method === "GET") {
+      if (url.pathname === "/prototype/evidence") {
+        const run = url.searchParams.get("run");
+        if (!run) {
+          res.writeHead(400).end();
+          return;
+        }
+        const { processEvidence } = await import("./prototype-evidence.js");
+        const evidence = await processEvidence(local, run);
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(evidence));
+        return;
+      }
       if (url.pathname === "/prototype/workspace") {
         const id = url.searchParams.get("run");
         const path = url.searchParams.get("path");

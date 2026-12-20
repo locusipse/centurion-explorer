@@ -1,3 +1,4 @@
+import { evidenceView, evidenceStyles } from "./evidence.js";
 import { completion, retainedView, hasRunDocuments } from "./retained.js";
 import { workspaceView, workspaceStyles } from "./workspace.js";
 import { overview, comparison, reviewStyles, failure } from "./review.js";
@@ -59,7 +60,7 @@ export function mountApp(
   const workspace = createWorkspace(host, {
     standalone,
     route,
-    accent: styles + reviewStyles + workspaceStyles,
+    accent: styles + reviewStyles + workspaceStyles + evidenceStyles,
   });
   const { root, $, signal, docs, reader } = workspace;
   let timer;
@@ -206,6 +207,9 @@ export function mountApp(
       tab,
       ...(state.sel >= 0 ? { sel: sets[state.i].nodes[state.sel].id } : {}),
       ...(event ? { event } : {}),
+      ...(view === "Evidence" && state.evidenceActivity
+        ? { activity: state.evidenceActivity }
+        : {}),
       ...(tab === "Documents" && state.documentId
         ? { doc: state.documentId }
         : {}),
@@ -351,7 +355,7 @@ export function mountApp(
     refresh(true, null, true);
   }
   function wideView() {
-    return ["Compare", "Workspace"].includes(s?.view);
+    return ["Compare", "Workspace", "Evidence"].includes(s?.view);
   }
   function panels() {
     app.classList.toggle("hide-nav", navHide);
@@ -443,7 +447,7 @@ export function mountApp(
     $("runs").innerHTML =
       runs.map(runRow).join("") || "<p>No matches on this page.</p>";
     $("runs").scrollTop = old;
-    $("matches").textContent = runs.length + " runs";
+    $("matches").textContent = runs.length + (runs.length === 1 ? " run" : " runs");
     root.querySelector("[data-act=lookup]").hidden = !term;
   }
   function sidebar() {
@@ -577,6 +581,7 @@ export function mountApp(
       ["Lua", "Code2"],
       ["Compare", "GitFork"],
       ["Workspace", "FileText"],
+      ["Evidence", "List"],
     ];
     const heading = g.name;
     const sub =
@@ -629,6 +634,28 @@ export function mountApp(
         openRef,
         destination,
         historyIndex,
+      );
+    }
+    if (s.view === "Evidence") {
+      const panel = document.createElement("section");
+      panel.className = "review evidence";
+      $("content").append(panel);
+      return evidenceView(
+        panel,
+        api,
+        g,
+        (ref, options) => {
+          insHide = false;
+          if (compact) navHide = true;
+          openRef(ref, options);
+        },
+        destination,
+        signal,
+        s.evidenceActivity || "",
+        (activity) => {
+          s.evidenceActivity = activity;
+          navigation.write(hash(s));
+        },
       );
     }
     if (s.view === "Workspace") {

@@ -155,6 +155,25 @@ function groups(calls: Effect[]): Group[] {
   return out;
 }
 
+// The prototype lists measurements beside each call, with the same eligibility as the logs.
+export function callUsage(call: Effect) {
+  if (call.capture !== "full" || call.state !== "finished") return;
+  const group = groups([call])[0];
+  if (!group) return;
+  const { vendor, model } = group;
+  const metrics = fields.flatMap(([key, label]) => {
+    if (vendor === "Codex" && key === "cache_write_tokens") return [];
+    const value = measured(call, key);
+    if (value === undefined) return [];
+    return [{
+      label: vendor === "Codex" && key === "input_tokens" ? "Input tokens (includes cache reads)"
+        : vendor === "Anthropic API" && key === "cost_usd" ? "Cost (USD, list price)" : label,
+      value,
+    }];
+  });
+  if (metrics.length) return { vendor, model, metrics };
+}
+
 export function Usage({ calls }: { calls: Effect[] }) {
   return (
     <>
