@@ -292,7 +292,8 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
           return;
         }
         try {
-          const history = await evaluationHistory(evalRunner);
+          const history = await evaluationHistory(evalRunner, url.searchParams.get("edit"));
+          if (!history) { res.writeHead(404).end(); return; }
           res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(history));
         } catch {
           res.writeHead(503).end();

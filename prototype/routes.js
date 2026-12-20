@@ -8,6 +8,7 @@ export function resolve(hash, sets, base) {
     return {
       view: "Evaluations",
       job: p.get("job"),
+      definition: p.get("definition"),
       evaluation: p.get("evaluation"),
       baseline: p.get("baseline"),
       query: p.get("q") || "",

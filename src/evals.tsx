@@ -61,8 +61,13 @@ function invoke<T>(runner: Runner, request: object) {
 }
 
 // Keep expected payloads, raw evidence and local workbench paths out of the prototype.
-export async function evaluationHistory(runner: Runner) {
-  const { runs, definitions = [], live_sources = [], live_jobs = [] } = await invoke<Dashboard>(runner, { op: "list" });
+export async function evaluationHistory(runner: Runner, edit: string | null = null) {
+  const { runs, sources = [], definitions = [], live_sources = [], live_jobs = [] } = await invoke<Dashboard>(runner, { op: "list" });
+  if (edit !== null) {
+    const selected = definitions.find(d => d.revision === edit);
+    return selected && /^[a-f0-9]{64}$/.test(edit)
+      ? { revision: selected.revision, expected_result: selected.expected_result } : undefined;
+  }
   const history = runs.map(({ id, started_at, definition, report }) => ({
     id, started_at, name: definition.id, revision: definition.revision,
     status: report.status, grader: report.grader_version, profile: report.profile,
@@ -77,7 +82,7 @@ export async function evaluationHistory(runner: Runner) {
     })),
   }));
   return {
-    runs: history,
+    sources, runs: history,
     jobs: live_jobs.map(job => {
       const { id, source, revision, profile, state, stage, created_at, updated_at,
         estimated_cost_cents, approved_cost_cents, minimum_overlap_ms, run_ids, case_sha256, report } = job;
@@ -321,8 +326,11 @@ export async function serveEvals(
   try {
     const input = await formData(req);
     const op = input.get("op");
-    const prototype = req.headers["x-explorer-evaluation"] === "launch";
-    if (prototype && (process.env.EXPLORER_PROTOTYPE !== "1" || (op !== "run" && op !== "live_start" && op !== "live_regrade"))) {
+    const intent = req.headers["x-explorer-evaluation"];
+    const prototype = intent !== undefined;
+    const allowed = intent === "save" ? op === "save" :
+      intent === "launch" && (op === "run" || op === "live_start" || op === "live_regrade");
+    if (prototype && (process.env.EXPLORER_PROTOTYPE !== "1" || !allowed)) {
       res.writeHead(404).end();
       return;
     }
@@ -338,6 +346,11 @@ export async function serveEvals(
             ...(raw ? { expected_result: JSON.parse(raw) } : {}) } : {}),
       };
       const saved = await invoke<Definition>(runner, { op, definition });
+      if (prototype) {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+          .end(JSON.stringify({ revision: saved.revision }));
+        return;
+      }
       location = "/evals?edit=" + encodeURIComponent(saved.revision);
     } else if (op === "run") {
       const result = await invoke<Run>(runner, { op, revision: input.get("revision") });

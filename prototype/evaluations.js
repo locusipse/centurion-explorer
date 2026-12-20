@@ -1,3 +1,5 @@
+import { definitionEditor } from "./evaluation-editor.js";
+import { revisionList, revisionDetails } from "./evaluation-revisions.js";
 import { liveJob, jobList } from "./evaluation-jobs.js";
 import { launchPanel } from "./evaluation-launch.js";
 import { esc, space, when } from "@locusipse/ui-framework";
@@ -13,11 +15,15 @@ export function evaluations(
   scroll,
   session,
 ) {
-  panel.innerHTML = `<div class="controls">${state.evaluation || state.job || state.baseline ? '<button class="border" data-all>All evaluations</button>' : `<input type="search" aria-label="Find evaluation" placeholder="Name, status or ID" value="${esc(state.query || "")}">`}<button class="border" data-refresh>Refresh</button>${space}${destination("evals", "Manage evaluations")}</div><div class="launcher"></div><div class="jobs"></div><div class="results"></div>`;
+  const revision =
+    !state.job && !state.evaluation && !state.baseline && state.definition;
+  panel.innerHTML = `<div class="controls">${state.evaluation || state.job || state.baseline || revision ? '<button class="border" data-all>All evaluations</button>' : `<input type="search" aria-label="Find evaluation" placeholder="Name, status or ID" value="${esc(state.query || "")}">`}<button class="border" data-refresh>Refresh</button>${space}${destination("evals", "Manage evaluations")}</div><div class="revisions"></div><div class="definition-actions"><div class="editor"></div><div class="launcher"></div></div><div class="jobs"></div><div class="results"></div>`;
   const results = panel.querySelector(".results"),
+    revisions = panel.querySelector(".revisions"),
     filter = panel.querySelector("input"),
     refresh = panel.querySelector("[data-refresh]");
   let runs,
+    definitions = [],
     jobs = [],
     stop;
   if (filter)
@@ -64,11 +70,20 @@ export function evaluations(
         evidence.onclick = () => open(null, null, run.id);
         results.prepend(evidence);
       }
+      if (run && definitions.some((d) => d.revision === run.revision)) {
+        const button = document.createElement("button");
+        button.className = "border";
+        button.dataset.revision = "";
+        button.textContent = "View saved revision";
+        button.onclick = () => open(null, null, null, run.revision);
+        results.prepend(button);
+      }
       if (run && runs.length > 1) addCompare(run);
       return;
     }
-    const term = filter.value.trim().toLowerCase();
-    jobList(panel.querySelector(".jobs"), jobs, term, open);
+    const term = filter?.value.trim().toLowerCase() ?? "";
+    if (filter) revisionList(revisions, definitions, runs, term, open);
+    if (filter) jobList(panel.querySelector(".jobs"), jobs, term, open);
     const matches = runs.filter((r) =>
       [r.name, r.status, r.id, r.revision, r.profile]
         .join(" ")
@@ -76,9 +91,11 @@ export function evaluations(
         .includes(term),
     );
     if (!matches.length) {
-      results.textContent = runs.length
-        ? "No matching evaluations."
-        : "No evaluation runs recorded.";
+      results.textContent = revision
+        ? "No runs recorded for this revision."
+        : runs.length
+          ? "No matching evaluations."
+          : "No evaluation runs recorded.";
       return;
     }
     results.innerHTML = matches
@@ -106,6 +123,8 @@ export function evaluations(
   }
   async function read() {
     stop?.();
+    panel.querySelector(".editor").replaceChildren();
+    revisions.replaceChildren();
     panel.querySelector(".jobs").replaceChildren();
     refresh.disabled = true;
     panel.querySelector(".launcher").replaceChildren();
@@ -125,7 +144,29 @@ export function evaluations(
       runs = data.runs;
       jobs = data.jobs ?? [];
       if (!panel.isConnected) return;
-      if (filter)
+      definitions = data.definitions ?? [];
+      if (revision) {
+        const selected = definitions.find((d) => d.revision === revision);
+        if (!selected) {
+          results.textContent =
+            "Saved revision unavailable. Return to all evaluations to choose a revision.";
+          return;
+        }
+        revisionDetails(revisions, selected, destination);
+        runs = runs.filter((r) => r.revision === revision);
+        jobs = [];
+        launchPanel(
+          panel.querySelector(".launcher"),
+          { definitions: [selected] },
+          api,
+          open,
+          session,
+          refresh,
+        );
+        const heading = document.createElement("h2");
+        heading.textContent = "Runs for this revision · " + runs.length;
+        panel.querySelector(".jobs").append(heading);
+      } else if (filter)
         launchPanel(
           panel.querySelector(".launcher"),
           data,
@@ -133,6 +174,17 @@ export function evaluations(
           open,
           session,
           refresh,
+        );
+      if (filter || revision)
+        definitionEditor(
+          panel,
+          data.sources ?? [],
+          revision ? definitions.find((d) => d.revision === revision) : null,
+          api,
+          signal,
+          open,
+          refresh,
+          session,
         );
       draw();
       if (scroll) panel.parentElement.scrollTop = scroll;

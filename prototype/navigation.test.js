@@ -1576,3 +1576,192 @@ test("regrading submits only the job ID once and refreshes the walkthrough link"
   assert.deepEqual(posts, [{ op: "live_regrade", id }]);
   assert(!q(".results .controls button"));
 });
+
+test("saved revisions scope history and launch review to the exact revision", async (t) => {
+  const definitions = ["old", "new"].map((revision) => ({
+    revision,
+    id: "shared",
+    source: "archive",
+    kind: "workflow",
+    expected_status: "completed",
+    checks_result: true,
+  }));
+  const runs = definitions.map(({ revision }) => ({
+    revision,
+    name: "shared",
+    id: revision + "-run",
+    started_at: "2026-02-01",
+    status: "pass",
+    stages: [],
+  }));
+  const { w, q, mount, until } = viewer(
+    t,
+    "#view=Evaluations&q=old",
+    (_, path) =>
+      path === "/prototype/evaluations"
+        ? { runs, definitions }
+        : { data: [run("kid")], evals: true },
+  );
+  t.after(mount());
+  await until(() => q(".revisions button"));
+  assert(!q(".revisions").textContent.includes("new"));
+  q(".revisions button").click();
+  await until(() => q(".revisions table"));
+  assert.match(w.location.hash, /definition=old/);
+  assert.match(q(".results").textContent, /old-run/);
+  assert(!q(".results").textContent.includes("new-run"));
+  assert(q(".revisions a").href.endsWith("evals?edit=old"));
+  q("[data-launch]").click();
+  assert.equal(q(".launch select").options.length, 1);
+  assert.match(q(".facts").textContent, /old/);
+  q("[data-cancel]").click();
+  q(".results .openrun").click();
+  await until(() => q(".results h2"));
+  assert.match(
+    q(".results [data-revision]").textContent,
+    /View saved revision/,
+  );
+  q(".results [data-revision]").click();
+  await until(() => q(".revisions table"));
+  q("[data-all]").click();
+  await until(() => q(".revisions button"));
+  assert.equal(q(".evaluations input").value, "old");
+});
+
+test("a missing saved revision never offers a different launch", async (t) => {
+  const { q, mount, until } = viewer(
+    t,
+    "#view=Evaluations&definition=missing",
+    (_, path) =>
+      path === "/prototype/evaluations"
+        ? { runs: [], definitions: [{ id: "other", revision: "other" }] }
+        : { data: [run("kid")], evals: true },
+  );
+  t.after(mount());
+  await until(() =>
+    q(".results")?.textContent.includes("revision unavailable"),
+  );
+  assert(!q("[data-launch]"));
+});
+
+test("inline editing keeps null, rejects bad JSON and saves once without launching", async (t) => {
+  const revision = "c".repeat(64),
+    next = "d".repeat(64),
+    posts = [];
+  const d = {
+    id: "trial",
+    revision,
+    kind: "workflow",
+    source: "archive",
+    expected_status: "failed",
+    checks_result: true,
+  };
+  const { w, q, mount, until } = viewer(
+    t,
+    "#view=Evaluations&definition=" + revision,
+    (params, path) => {
+      if (path !== "/prototype/evaluations")
+        return { data: [run("kid")], evals: true };
+      if (params.has("edit"))
+        return { revision: params.get("edit"), expected_result: null };
+      return {
+        sources: ["archive", "document-handoff"],
+        definitions: [d, { ...d, revision: next }],
+        runs: [],
+      };
+    },
+  );
+  const read = w.fetch;
+  w.fetch = async (url, opts) => {
+    if (opts?.method !== "POST") return read(url, opts);
+    posts.push([
+      opts.headers["X-Explorer-Evaluation"],
+      Object.fromEntries(opts.body),
+    ]);
+    return { ok: true, json: async () => ({ revision: next }) };
+  };
+  t.after(mount());
+  await until(() => q("[data-edit-definition]"));
+  q("[data-launch]").click();
+  q("[data-edit-definition]").click();
+  await until(() => q(".editor textarea"));
+  assert(!q("[data-confirm]"));
+  const result = q(".editor textarea"),
+    save = q(".editor [type=submit]");
+  assert.equal(result.value, "null");
+  result.value = "{";
+  save.click();
+  assert.match(q(".editor [role=alert]").textContent, /valid JSON/);
+  assert.equal(posts.length, 0);
+  result.value = '{"ok":false}';
+  save.click();
+  save.click();
+  await until(() => w.location.hash.includes(next));
+  assert.deepEqual(posts, [
+    [
+      "save",
+      {
+        op: "save",
+        id: "trial",
+        kind: "workflow",
+        source: "archive",
+        expected_status: "failed",
+        expected_result: '{"ok":false}',
+      },
+    ],
+  ]);
+});
+
+test("switching definition kinds clears source and cancel is inert", async (t) => {
+  const { w, q, mount, until } = viewer(t, "#view=Evaluations", (_, path) =>
+    path === "/prototype/evaluations"
+      ? { sources: ["archive", "document-handoff"], runs: [] }
+      : { data: [run("kid")], evals: true },
+  );
+  t.after(mount());
+  await until(() => q("[data-edit-definition]"));
+  q("[data-edit-definition]").click();
+  const kind = q(".editor [name=kind]"),
+    source = q(".editor [name=source]");
+  source.value = "archive";
+  kind.value = "workflow";
+  kind.dispatchEvent(new w.Event("change"));
+  assert.equal(source.value, "");
+  assert(q(".editor [name=minimum]").disabled);
+  kind.value = "document-handoff";
+  kind.dispatchEvent(new w.Event("change"));
+  assert(source.disabled);
+  assert(q(".editor textarea").disabled);
+  q(".editor [type=button]").click();
+  assert(!q(".editor form"));
+  assert(!q("[data-refresh]").disabled);
+});
+
+test("missing expected result blocks editing instead of dropping the check", async (t) => {
+  const { q, mount, until } = viewer(
+    t,
+    "#view=Evaluations&definition=test",
+    (params, path) =>
+      path === "/prototype/evaluations"
+        ? params.has("edit")
+          ? { revision: "test" }
+          : {
+              definitions: [
+                {
+                  id: "demo",
+                  kind: "workflow",
+                  revision: "test",
+                  checks_result: true,
+                },
+              ],
+              runs: [],
+            }
+        : { data: [run("kid")], evals: true },
+  );
+  t.after(mount());
+  await until(() => q("[data-edit-definition]"));
+  q("[data-edit-definition]").click();
+  await until(() => q(".editor [role=alert]"));
+  assert(!q(".editor form"));
+  assert(!q("[data-refresh]").disabled);
+});

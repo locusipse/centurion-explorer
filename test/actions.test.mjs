@@ -790,3 +790,37 @@ print(json.dumps({"id":request["op"]}))
   assert.deepEqual(await (await post(web, "/evals", regrade, headers)).json(), { id: regrade.id });
   assert.equal((await post(web, "/evals", saved)).status, 303);
 });
+
+test("inline editing isolates saved results and rejects launches with a save header", async (t) => {
+  const dir = await mkdtemp("/tmp/explorer-eval-edit-");
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, "workbench.py"), `import sys, json
+request = json.load(sys.stdin)
+definition = {"id":"review","kind":"workflow","source":"source","expected_status":"failed","expected_result":{"message":"private"}}
+saved = dict(definition, revision="a"*64)
+if request == {"op":"list"}:
+    print(json.dumps({"sources":["source"],"definitions":[saved],"runs":[]}))
+else:
+    assert request == {"op":"save","definition":definition}
+    print(json.dumps(saved))
+`);
+  const web = await start({ EXPLORER_PROTOTYPE: "1", EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
+  t.after(web.close);
+  const headers = { "X-Explorer-Evaluation": "save" };
+  const id = "a".repeat(64);
+  const path = web.origin + "/prototype/evaluations";
+  const data = await (await fetch(path)).json();
+  assert.deepEqual(data.sources, ["source"]);
+  assert.doesNotMatch(JSON.stringify(data), /private/);
+  assert.equal((await fetch(path + "?edit=" + "b".repeat(64))).status, 404);
+  const edit = await fetch(path + "?edit=" + id);
+  assert.equal(edit.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await edit.json(), { revision:id, expected_result:{message:"private"} });
+  const body = { op:"save", id:"review", kind:"workflow", source:"source", expected_status:"failed", expected_result:'{"message":"private"}' };
+  assert.equal((await post(web,"/evals",body,{...headers,Origin:"https://other.invalid"})).status,403);
+  assert.equal((await post(web,"/evals",{op:"run",revision:id},headers)).status,404);
+  assert.equal((await post(web,"/evals",{...body,expected_result:"{"},headers)).status,400);
+  assert.deepEqual(await (await post(web,"/evals",body,headers)).json(),{revision:id});
+  assert.equal((await post(web,"/evals",body)).status,303);
+  assert.deepEqual(web.daemon.mutations(), []);
+});
