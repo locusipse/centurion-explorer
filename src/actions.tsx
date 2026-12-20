@@ -69,12 +69,12 @@ export function forgetGrants() {
 
 /**
  * The grants of the person actor whose principal is Explorer's scope, read with `centurion.actor.list` at most once per
- * 2 seconds. An unmapped scope, or a list that does not have the expected shape, holds no grant.
+ * 2 seconds for display. Confirmation rechecks grants. An unmapped scope, or a list that does not have the expected shape, holds no grant.
  */
-export function actorGrants(source: Source, now = Date.now()): Promise<Set<string>> {
+export function actorGrants(source: Source, now = Date.now(), fresh = false): Promise<Set<string>> {
   const id = source.socket + "\0" + source.scope;
   const cached = grantCache.get(id);
-  if (cached && now - cached.at < grantsTtlMs) return cached.grants;
+  if (!fresh && cached && now - cached.at < grantsTtlMs) return cached.grants;
   const grants = query<unknown>(source.socket, source.scope, "centurion.actor.list", {}).then((result) => {
     const actors = isRecord(result) && Array.isArray(result.actors) ? result.actors : [];
     const mine = actors.filter((actor) => isRecord(actor) && actor.kind === "person" && actor.principal === source.scope);
@@ -332,7 +332,7 @@ async function plan(source: Source, runParam: string, input: URLSearchParams, ex
       facts: [["Root run", root], ["Note", note]],
     };
   }
-  if (!(await actorGrants(source)).has(result.grant))
+  if (!(await actorGrants(source, Date.now(), posted)).has(result.grant))
     throw new Refusal(403, "Explorer's actor does not hold the " + result.grant + " grant.");
   return { ...result, run: run.id };
 }
@@ -433,11 +433,30 @@ export async function serveActions(req: IncomingMessage, res: ServerResponse, ur
     const input = await formData(req, batchFormLimit, "The action's fields");
     if (input.get("action") !== "spec.send" && size(input.toString()) > formLimit)
       throw new FormRefused(413, "The action's fields exceed the form limit.");
+    // A prototype review carries the draft in the body, outside browser history.
+    // It can only return a review. Confirmation uses the regular nonce and mutation path.
+    const phase = req.headers["x-explorer-decision"];
+    if (phase !== undefined) {
+      if (process.env.EXPLORER_PROTOTYPE !== "1" || !["gate.answer", "steer"].includes(input.get("action") ?? ""))
+        throw new Refusal(404, "Unknown action.");
+      if (phase === "review") {
+        const { action, facts, fields, label } = await plan(source, run, input, ["action"], false);
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+          facts, label, confirmation: { action, ...Object.fromEntries(fields), nonce: randomBytes(16).toString("hex") },
+        }));
+        return;
+      }
+      if (phase !== "confirm") throw new Refusal(400, "Unknown review step.");
+    }
     const once = input.get("nonce") ?? "";
     if (!nonce.test(once)) throw new Refusal(400, "Open the review page and send from its button.");
     const step = await plan(source, run, input, ["action", "nonce"], true);
     const key = requestKey(step.run, step.target, step.action, source.scope, once);
     const result = await mutate<unknown>(source.socket, source.scope, operationOf[step.action], { ...step.args, request_key: key });
+    if (phase === "confirm") {
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ accepted: true }));
+      return;
+    }
     const shown = JSON.stringify(result ?? null);
     res.end(layout("Action sent", <>
       <h1>Sent</h1>

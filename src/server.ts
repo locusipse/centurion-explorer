@@ -308,6 +308,18 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
         res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ versions }));
         return;
       }
+      if (url.pathname === "/prototype/decisions") {
+        const run = url.searchParams.get("run");
+        if (!run) {
+          res.writeHead(400).end();
+          return;
+        }
+        const { decisions } = await import("./prototype-decisions.js");
+        const data = await decisions(local, run, gateOffers);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+          .end(JSON.stringify(data));
+        return;
+      }
       if (url.pathname === "/prototype/evidence") {
         const run = url.searchParams.get("run");
         if (!run) {

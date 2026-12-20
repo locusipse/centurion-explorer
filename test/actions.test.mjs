@@ -682,3 +682,31 @@ test("the review page names its button instead of asking to confirm", { timeout:
     await web.close();
   }
 });
+
+test("prototype reviews are inert, require the gate's grant and recheck permissions before sending", async (t) => {
+  const web = await start({ ...on, EXPLORER_PROTOTYPE: "1" }, { actors: [owner(["begin", "steer"])] });
+  t.after(web.close);
+  const path = "/runs/kid/actions";
+  const headers = { "X-Explorer-Decision": "review" };
+  const confirm = { "X-Explorer-Decision": "confirm" };
+  const data = await (await fetch(web.origin + "/prototype/decisions?run=kid")).json();
+  assert.equal(data.root, "root");
+  assert.deepEqual(data.open.map(v => [v.gate.name, v.decisions, v.steer]), [
+    ["plan", [], true], ["spec", ["approve", "reject"], true],
+  ]);
+  const draft = { action: "gate.answer", interaction: "int-spec", decision: "approve" };
+  assert.equal((await post(web, path, { ...draft, interaction: "int-plan" }, headers)).status, 403);
+  assert.equal((await post(web, path, draft, confirm)).status, 400);
+  const { confirmation } = await (await post(web, path, draft, headers)).json();
+  assert.equal(confirmation.gate, "phase-0.gate-0");
+  web.daemon.world.actors = [owner(["steer"])];
+  assert.equal((await post(web, path, confirmation, confirm)).status, 403);
+  const note = { action: "steer", note: "Look at <this>\n& review" };
+  const review = await (await post(web, path, note, headers)).json();
+  assert.deepEqual(review.facts, [["Root run", "root"], ["Note", note.note]]);
+  assert.equal((await post(web, path, review.confirmation, headers)).status, 400);
+  assert.deepEqual(web.daemon.mutations(), []);
+  assert.deepEqual(await (await post(web, path, review.confirmation, confirm)).json(), { accepted: true });
+  assert.equal(web.daemon.mutations()[0].args.run_id, "root");
+  assert.equal(web.daemon.mutations().length, 1);
+});

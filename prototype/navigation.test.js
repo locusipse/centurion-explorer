@@ -923,3 +923,114 @@ test("workflow reader, comparison and Back preserve the file, versions and searc
   await until(() => q('[data-field="left"]')?.value === "1");
   assert.equal(q('[data-mode="unified"]').getAttribute("aria-pressed"), "true");
 });
+
+test("pending requests open their exact timeline event without rendering prompt markup", async (t) => {
+  const d = run("r", "Waiting user");
+  d.events[1].interaction = "ask";
+  d.events[1].kind = "interaction.requested";
+  const { mount, click, w, q, until } = viewer(
+    t,
+    "#ref=r&view=Decisions",
+    (_, path) =>
+      path === "/prototype/decisions"
+        ? {
+            run: "r",
+            pending: [
+              { id: "ask", type: "approval", prompt: "Approve?\n<img src=x>" },
+            ],
+            open: [],
+            related: [],
+            settled: [],
+            store: "unconfigured",
+          }
+        : { data: [d] },
+  );
+  t.after(mount());
+  await until(() => q("[data-request]"));
+  assert(!q(".decisions img"));
+  assert.match(q(".decisions").textContent, /Approve\?\n<img/);
+  q("[data-request]").click();
+  await until(() => w.location.hash.includes("event=2"));
+  assert.match(w.location.hash, /view=Timeline/);
+  click("back");
+  await until(() => q("[data-request]"));
+  assert.match(w.location.hash, /view=Decisions/);
+});
+
+test("gate controls show only allowed choices, cancel safely and reuse a confirmation after lost delivery", async (t) => {
+  const { w, q, until, mount } = viewer(
+    t,
+    "#ref=kid&view=Decisions",
+    (_, path) =>
+      path === "/prototype/decisions"
+        ? {
+            run: "kid",
+            root: "root",
+            store: "ok",
+            pending: [],
+            related: [],
+            settled: [],
+            open: [
+              {
+                gate: {
+                  run_id: "kid",
+                  name: "plan",
+                  key: "key",
+                  answers: ["approve", "reject"],
+                  summary: "Plan",
+                  opened_at_ms: 1,
+                },
+                interaction: { id: "ask" },
+                decisions: ["approve"],
+                steer: false,
+              },
+            ],
+          }
+        : { data: [run("kid", "Waiting user")] },
+  );
+  w.TextEncoder = TextEncoder;
+  const read = w.fetch,
+    posts = [];
+  w.fetch = async (url, opts) => {
+    if (opts?.method !== "POST") return read(url, opts);
+    assert.equal(new URL(url).pathname, "/runs/kid/actions");
+    assert.equal(new URL(url).search, "");
+    const phase = opts.headers["X-Explorer-Decision"];
+    posts.push({ phase, body: opts.body.toString() });
+    if (phase === "review")
+      return {
+        ok: true,
+        json: async () => ({
+          facts: [["Reason", opts.body.get("reason")]],
+          confirmation: { nonce: "same" },
+        }),
+      };
+    if (posts.filter((x) => x.phase === "confirm").length === 1)
+      throw Error("disconnected");
+    return { ok: true, json: async () => ({ accepted: true }) };
+  };
+  t.after(mount());
+  await until(() => q("[data-choice]"));
+  assert(!q("[data-choice=reject]"));
+  assert(!q("[data-choice=steer]"));
+  q("[data-choice=approve]").click();
+  q("[data-cancel]").click();
+  assert.equal(posts.length, 0);
+  q("[data-choice=approve]").click();
+  q(".draft textarea").value = "<img src=x>";
+  q("[data-review]").click();
+  await until(() => q("[data-confirm]"));
+  assert.equal(q(".draft dd").textContent, "<img src=x>");
+  assert(!q(".draft img"));
+  assert(!w.location.hash.includes("img"));
+  q("[data-confirm]").click();
+  q("[data-confirm]").click();
+  await until(() => q("[data-confirm]")?.textContent === "Retry confirmation");
+  q("[data-confirm]").click();
+  await until(() => q(".gate-controls [role=status]"));
+  assert.deepEqual(
+    posts.map((p) => p.phase),
+    ["review", "confirm", "confirm"],
+  );
+  assert.equal(posts[1].body, posts[2].body);
+});

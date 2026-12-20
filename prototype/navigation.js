@@ -38,6 +38,21 @@ export const styles = `
 .workflows .diffbox .added{background:#e6f6ed;color:#125034}
 .workflows .diffbox .removed{background:#fff0ed;color:#862b20}
 @media(max-width:700px){.workflows .diffbox table:has(th[colspan]){min-width:660px}.review.workflows{padding:12px}}
+.gate-controls{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}
+.gate-controls .draft{margin-top:10px;padding:14px;background:var(--muted);border-radius:8px;font-size:13px}
+.gate-controls textarea{display:block;box-sizing:border-box;margin-top:8px;width:100%;padding:10px;font:inherit;line-height:1.5;resize:vertical;border:1px solid var(--line);border-radius:6px}
+.gate-controls .draft dl{display:grid;grid-template-columns:minmax(75px,18%) 1fr;gap:7px}
+.gate-controls dt{color:var(--dim)}
+.gate-controls dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.gate-controls .actions button{height:auto;min-height:32px;white-space:normal}
+.gate-controls .actions .approve,.gate-controls .actions .primary{color:white;background:var(--accent)}
+.gate-controls .actions .reject{color:#9d2e20}
+.gate-controls .actions .primary.reject{color:white;background:#9d2e20}
+.gate-controls [role=alert]{color:#9d2e20}
+.gate-controls p:empty{display:none}
+.decisions .prompt{white-space:pre-wrap;font-size:14px;line-height:1.6;margin:10px 0}
+.decisions .tile header strong{margin:0;font-size:14px}
+.decisions button.tile{width:100%}
 .workflows input{min-width:0;flex:1 1 220px;max-width:390px;font:inherit;border:1px solid var(--line);border-radius:7px;padding:9px 12px}
 .workflows .tile header strong{margin:0;font-size:14px}
 .workflows .tile header small{padding:2px 8px;border-radius:6px;background:var(--muted)}

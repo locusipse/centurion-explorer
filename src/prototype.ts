@@ -100,6 +100,8 @@ async function project(
     const stageId = recordStage(stages, e);
     events.push({
       stageId,
+      interaction: e.type === "interaction.requested" && typeof e.payload?.interaction_id === "string"
+        ? e.payload.interaction_id : undefined,
       attempt:
         typeof e.payload?.attempt_id === "string"
           ? e.payload.attempt_id

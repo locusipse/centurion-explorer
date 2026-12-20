@@ -59,3 +59,11 @@ Open `#ref=<run>&view=Evidence` to review recorded calls, filter by activity and
 Open `#view=Workflows` to browse the installed versions visible to the daemon scope. Search filters names across the catalog and saves the query in the link. Refresh reloads the catalog. Open **Source & contract** for the installed entry script, Lua modules, JSON input contract and metadata. A run’s Summary opens its own version. The shared reader supports syntax highlighting, plain text, copy and expansion. Run history opens in the standard viewer.
 
 **Compare versions** shows changes to the entry script, contract and modules. Pick a base and comparison version, swap them, or open a file on either available side. Side by side and Unified share the standard viewer’s comparison limits and contract key ordering. Copy link includes the workflow name, version, selected file, comparison and search query. Source text stays out of the URL.
+
+### Decisions
+
+Open `#ref=<run>&view=Decisions` to see pending requests, open gates and recorded settlements. Request event links use the exact interaction ID. Gate history requires the Centurion store settings described under Workspace. Related gates link to their owning runs when those runs appear in scoped history. Refresh rereads the daemon and store. The view defaults to read-only.
+
+For a local Centurion daemon, set `EXPLORER_ACTIONS=1` to offer actions. Explorer checks the configured principal’s person actor and the operations advertised by the daemon. A pending gate offers only its recorded approve and reject choices with the applicable grant (`begin` for a spec gate, `gate.answer` otherwise). Steering requires `steer` and targets the root run. Open a related gate on its owning run to review it.
+
+Review shows the destination and full message before sending. Edit and Cancel leave the run unchanged. Confirmation checks permissions again. If delivery is uncertain, Retry confirmation uses the same request key. Drafts stay out of links and saved navigation. Refreshing or leaving discards the draft.

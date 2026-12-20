@@ -1,3 +1,4 @@
+import { decisionsView } from "./decisions.js";
 import { workflows, workflowHash } from "./workflows.js";
 import { evidenceView, evidenceStyles } from "./evidence.js";
 import { completion, retainedView, hasRunDocuments } from "./retained.js";
@@ -326,6 +327,9 @@ export function mountApp(
     sidebar();
     header();
     if (g) {
+      $("head")
+        .querySelector(".views .active")
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
       if (redraw) {
         draw(restore?.cam || positions.get(g.ref));
         $("content").scrollTop = restore?.scroll || 0;
@@ -373,7 +377,7 @@ export function mountApp(
     refresh(true, null, true);
   }
   function wideView() {
-    return ["Compare", "Workspace", "Evidence"].includes(s?.view);
+    return ["Compare", "Workspace", "Evidence", "Decisions"].includes(s?.view);
   }
   function panels() {
     app.classList.toggle("hide-nav", navHide);
@@ -597,6 +601,7 @@ export function mountApp(
       ["Compare", "GitFork"],
       ["Workspace", "FileText"],
       ["Evidence", "List"],
+      ["Decisions", "Activity"],
     ];
     const heading = g.name;
     const sub =
@@ -608,7 +613,7 @@ export function mountApp(
       g.events.length +
       " events";
     $("head").innerHTML =
-      `<div id=freshness role=status></div><div class="heading"><h1 title="${esc(heading)}">${esc(heading)}</h1>${pill(g.status)}${space}${s.view === "Graph" ? btn("replay", "Stage walkthrough", "Play", "border", "Step through stages every 1.4 seconds") : ""}</div><div class=subtitle>${esc(sub)}</div>${waitingMessage(g) ? "<div class=waiting role=status>" + icon("Activity", 13) + esc(waitingMessage(g)) + "</div>" : ""}<nav class=views>${items.map(([v, i]) => btn("view:" + v, v, i, active(v === s.view))).join("")}${destination(runPath() + "/logs", "Logs")}</nav>`;
+      `<div id=freshness role=status></div><div class="heading"><h1 title="${esc(heading)}">${esc(heading)}</h1>${pill(g.status)}${space}${s.view === "Graph" ? btn("replay", "Stage walkthrough", "Play", "border", "Step through stages every 1.4 seconds") : ""}</div><div class=subtitle>${esc(sub)}</div>${waitingMessage(g) ? "<div class=waiting role=status>" + icon("Activity", 13) + esc(waitingMessage(g)) + (g.status === "Waiting user" && s.view !== "Decisions" ? btn("view:Decisions", "Review request", "", "textlink") : "") + "</div>" : ""}<nav class=views>${items.map(([v, i]) => btn("view:" + v, v, i, active(v === s.view))).join("")}${destination(runPath() + "/logs", "Logs")}</nav>`;
   }
   function pick(idx, focus = false) {
     if (idx >= g.nodes.length) {
@@ -649,6 +654,23 @@ export function mountApp(
         openRef,
         destination,
         historyIndex,
+      );
+    }
+    if (s.view === "Decisions") {
+      const panel = document.createElement("section");
+      panel.className = "review evidence decisions";
+      $("content").append(panel);
+      return decisionsView(
+        panel,
+        api,
+        g,
+        (ref, options) => {
+          insHide = false;
+          if (compact) navHide = true;
+          openRef(ref, options);
+        },
+        destination,
+        signal,
       );
     }
     if (s.view === "Evidence") {
