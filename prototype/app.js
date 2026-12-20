@@ -69,6 +69,20 @@ export function mountApp(
   let timer;
   const modal = $("modal"),
     app = $("app");
+  const main = app.querySelector("main");
+  main.tabIndex = -1;
+  $("nav").setAttribute("aria-label", "Explorer navigation");
+  $("inspect").setAttribute("aria-label", "Inspector");
+  const skip = document.createElement("button");
+  skip.className = "skip-main";
+  skip.textContent = "Skip to main content";
+  skip.onclick = () => {
+    if (compact) navHide = true;
+    if (narrow) insHide = true;
+    panels();
+    main.focus();
+  };
+  app.before(skip);
   const title = () => "Centurion Explorer";
   let s,
     g,
@@ -85,6 +99,7 @@ export function mountApp(
     playing = -1,
     filter = "All",
     compact = host.clientWidth < 920,
+    narrow = host.clientWidth < 720,
     navHide = host.clientWidth < 920,
     insHide = host.clientWidth < 720;
   let query = "",
@@ -454,6 +469,19 @@ export function mountApp(
     $("inspect").hidden = insHide || !g || wideView();
     navigation.schedule();
     $("nav").hidden = navHide;
+    syncToggles();
+  }
+  function syncToggles() {
+    for (const [action, id] of [
+      ["left", "nav"],
+      ["right", "inspect"],
+    ]) {
+      const button = $("bar").querySelector("[data-act=" + action + "]");
+      if (!button) continue;
+      button.setAttribute("aria-controls", id);
+      button.setAttribute("aria-expanded", String(!$(id).hidden));
+      if (action === "right") button.classList.toggle("active", !$(id).hidden);
+    }
   }
   function highlight() {
     $("selected").textContent =
@@ -487,6 +515,7 @@ export function mountApp(
             insHide ? "" : "active",
           )
         : "");
+    syncToggles();
     updateArrows();
     $("foot").innerHTML =
       btn("about", connection, "Activity", "connection") +
@@ -539,6 +568,11 @@ export function mountApp(
     );
     $("runs").innerHTML =
       runs.map(runRow).join("") || "<p>No matches on this page.</p>";
+    $("runs")
+      .querySelectorAll(".run")
+      .forEach((row, i) => {
+        row.dataset.ref = runs[i].ref;
+      });
     $("runs").scrollTop = old;
     $("matches").textContent =
       runs.length + (runs.length === 1 ? " run" : " runs");
@@ -547,6 +581,7 @@ export function mountApp(
   function sidebar() {
     const old = $("runs")?.scrollTop || 0,
       outline = $("outline")?.scrollTop || 0;
+    const focusedRun = root.activeElement?.closest("#runs .run")?.dataset.ref;
     const input = root.activeElement === $("find") ? $("find") : null;
     $("navcontent").innerHTML =
       '<nav aria-label="Explorer">' +
@@ -629,6 +664,12 @@ export function mountApp(
     list();
     $("runs").scrollTop = old;
     if ($("outline")) $("outline").scrollTop = outline;
+    if (focusedRun && !navHide) {
+      const match = Array.from($("runs").children).find(
+        (row) => row.dataset.ref === focusedRun,
+      );
+      (match || find).focus({ preventScroll: true });
+    }
     if (input) {
       find.focus();
       find.setSelectionRange(input.selectionStart, input.selectionEnd);
@@ -1343,6 +1384,7 @@ export function mountApp(
         "Keyboard shortcuts",
         "<div class=about>" +
           field("Search", "⌘ / Ctrl K") +
+          field("Run list", "↑ / ↓ · Home / End") +
           field("Previous or next stage or event", "↑ / ↓") +
           field("Fit graph", "F") +
           field("Toggle inspector", "I") +
@@ -1390,13 +1432,17 @@ export function mountApp(
       navHide = !navHide;
       if (host.clientWidth < 720 && !navHide) insHide = true;
       panels();
-      return header();
+      return $("bar")
+        .querySelector("[data-act=" + a + "]")
+        ?.focus();
     }
     if (a === "right") {
       insHide = !insHide;
       if (compact && !insHide) navHide = true;
       panels();
-      return header();
+      return $("bar")
+        .querySelector("[data-act=" + a + "]")
+        ?.focus();
     }
     if (a === "back" || a === "next") {
       storeCamera();
@@ -1527,7 +1573,7 @@ export function mountApp(
   keyTarget.addEventListener(
     "keydown",
     (e) => {
-      if (!s || !g) return;
+      if (!s || e.defaultPrevented) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         unexpand();
@@ -1541,15 +1587,42 @@ export function mountApp(
         e.altKey
       )
         return;
+      const target = e.composedPath()[0];
+      if (
+        target.closest?.("#runs") &&
+        ["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)
+      ) {
+        e.preventDefault();
+        const row = target.closest(".run");
+        const next =
+          e.key === "Home"
+            ? $("runs").firstElementChild
+            : e.key === "End"
+              ? $("runs").lastElementChild
+              : e.key === "ArrowUp"
+                ? row?.previousElementSibling
+                : row?.nextElementSibling;
+        next?.focus();
+        return;
+      }
       if (e.key === "Escape") {
         halt();
+        const toggle =
+          compact && !navHide ? "left" : narrow && !insHide ? "right" : null;
         if (compact) navHide = true;
         if (host.clientWidth < 720) insHide = true;
         panels();
+        if (toggle)
+          $("bar")
+            .querySelector("[data-act=" + toggle + "]")
+            ?.focus();
+        return;
       }
+      if (!g || wideView()) return;
       if (e.key === "f" && canvas) pos(fit());
       if (e.key === "i") {
         insHide = !insHide;
+        if (compact && !insHide) navHide = true;
         panels();
       }
       if (["ArrowDown", "ArrowUp"].includes(e.key) && s.view === "Timeline") {
@@ -1579,7 +1652,11 @@ export function mountApp(
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   const resize = new ResizeObserver(() => {
-    if (compact !== host.clientWidth < 920) {
+    if (
+      compact !== host.clientWidth < 920 ||
+      narrow !== host.clientWidth < 720
+    ) {
+      narrow = host.clientWidth < 720;
       compact = host.clientWidth < 920;
       navHide = compact;
       insHide = host.clientWidth < 720;

@@ -2389,3 +2389,41 @@ test("focused check survives settings, exact results and a refreshed missing sid
   await until(() => q("[data-changes]")?.checked);
   assert(!w.location.hash.includes("checkStage"));
 });
+
+test("Overview keyboard navigation, panel state and workspace search work without a selected run", async (t) => {
+  const { mount, q, w, until, click } = viewer(t, "#view=Overview", () => ({
+    revision: "1",
+    data: [run("a"), run("b")],
+  }));
+  t.after(mount());
+  await until(() => q(".review"));
+  const active = () => q("main").getRootNode().activeElement;
+  q(".skip-main").click();
+  assert.equal(active(), q("main"));
+  const toggle = q("#bar [data-act=left]");
+  click("left");
+  assert.equal(active(), toggle);
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  click("left");
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  q("#runs .run").focus();
+  const key = (key, ctrlKey = false) =>
+    active().dispatchEvent(
+      new w.KeyboardEvent("keydown", {
+        key,
+        ctrlKey,
+        composed: true,
+        bubbles: true,
+      }),
+    );
+  key("ArrowDown");
+  assert.equal(active(), q("#runs").lastElementChild);
+  key("Home");
+  assert.equal(active(), q("#runs").firstElementChild);
+  q("#modal").showModal = function () {
+    this.open = true;
+  };
+  key("k", true);
+  await until(() => q("#query"));
+  assert.ok(q("#hits").children.length);
+});
