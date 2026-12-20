@@ -95,3 +95,7 @@ Expand **Saved revisions** in Evaluations or search by name, source, kind or rev
 **Compare revisions** shows saved settings side by side, highlights changes and distinguishes a skipped result check from an explicit JSON value. The link records both the current `definition` and the baseline `against`. Swap revisions to reverse the comparison.
 
 Use **View baseline revision** or **View current revision** to inspect either side. A dash means a setting does not apply. A partial comparison keeps available settings visible and marks a missing result as unavailable. Refresh retries the lookup. JSON object key order does not affect comparisons, but array order does.
+
+Under **Graded runs**, each selector lists only reports from its own revision, newest first. **Compare results** opens the chosen run IDs. **Compare settings** returns to the matching definition pair when both revisions are saved and distinct.
+
+Selecting a run records both exact IDs in the link as `baselineRun` and `currentRun`. Refresh keeps the pair. Swapping revisions moves their runs with them, and replacing one revision preserves the other selection. If a linked run is missing or belongs to another revision, choose a replacement before comparing.

@@ -207,6 +207,10 @@ export function mountApp(
           ...(state.job ? { job: state.job } : {}),
           ...(state.definition != null ? { definition: state.definition } : {}),
           ...(state.against != null ? { against: state.against } : {}),
+          ...(state.baselineRun != null
+            ? { baselineRun: state.baselineRun }
+            : {}),
+          ...(state.currentRun != null ? { currentRun: state.currentRun } : {}),
           ...(state.evaluation ? { evaluation: state.evaluation } : {}),
           ...(state.baseline ? { baseline: state.baseline } : {}),
           ...(state.query ? { q: state.query } : {}),
@@ -299,7 +303,7 @@ export function mountApp(
           destination,
           signal,
           () => navigation.write(hash(s)),
-          (evaluation, baseline, job, definition, against) =>
+          (evaluation, baseline, job, definition, against, pair) =>
             go(
               {
                 view: "Evaluations",
@@ -309,6 +313,8 @@ export function mountApp(
                 job,
                 definition,
                 against,
+                baselineRun: pair?.baselineRun,
+                currentRun: pair?.currentRun,
               },
               true,
             ),

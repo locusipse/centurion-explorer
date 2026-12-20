@@ -1921,3 +1921,151 @@ test("cross-kind comparison marks inapplicable settings and distinguishes collid
   assert(w.location.hash.includes("definition=" + a));
   assert(!w.location.hash.includes("against="));
 });
+
+test("comparison links keep runs scoped to their exact revision and preserve direction", async (t) => {
+  const definitions = ["a", "b", "other"].map((revision) => ({
+    id: "demo",
+    kind: "colours",
+    source: "fixture",
+    minimum_overlap_ms: 5,
+    revision,
+  }));
+  const runs = ["a", "other", "b", "a"].map((revision, i) => ({
+    id: "run" + i,
+    name: "demo",
+    revision,
+    status: i === 2 ? "fail" : "pass",
+    started_at: "2026-01-10",
+    stages: [],
+  }));
+  const { q, w, until, mount } = viewer(
+    t,
+    "#view=Evaluations&" + pairQuery,
+    (_, path) =>
+      path === "/prototype/evaluations"
+        ? { definitions, runs }
+        : { data: [run("kid")], evals: true },
+  );
+  t.after(mount());
+  await until(() => q("[data-outcomes]"));
+  const left = q(".results select");
+  assert.deepEqual(
+    Array.from(left.options, (o) => o.value),
+    ["run0", "run3"],
+  );
+  left.value = "run3";
+  q("[data-outcomes]").click();
+  await until(() => q("[data-settings]"));
+  assert(w.location.hash.includes("evaluation=run2&baseline=run3"));
+  q("[data-settings]").click();
+  await until(() => q("[data-outcomes]"));
+  assert(w.location.hash.includes(pairQuery));
+});
+
+test("an ungraded revision cannot compare unrelated results", async (t) => {
+  const { q, until } = revisionViewer(
+    t,
+    pairQuery,
+    ["a", "b"].map((revision) => ({
+      id: "demo",
+      revision,
+      kind: "document-handoff",
+      source: "document-handoff",
+    })),
+  );
+  await until(() => q(".results select"));
+  assert(q(".results select").disabled);
+  assert(!q("[data-outcomes]"));
+  assert(!q("[data-launch]"));
+});
+
+function outcomeView(t, query) {
+  const definitions = ["a", "b", "c"].map((revision) => ({
+    id: "workflow",
+    revision,
+    kind: "document-handoff",
+    source: "document-handoff",
+  }));
+  const runs = ["a", "b", "c"].flatMap((revision) =>
+    ["new", "old"].map((age) => ({
+      id: revision + age + "12345678",
+      name: "workflow",
+      revision,
+      status: "pass",
+      started_at: "2026-01-01",
+      stages: [],
+    })),
+  );
+  const v = viewer(t, "#view=Evaluations&" + query, (_, path) =>
+    path === "/prototype/evaluations"
+      ? { definitions, runs }
+      : { data: [run("kid")], evals: true },
+  );
+  t.after(v.mount());
+  return v;
+}
+
+test("non-default grades survive refresh, report round trip, swap and revision change", async (t) => {
+  const { q, w, until } = outcomeView(t, pairQuery);
+  const left = () => q(".results select"),
+    right = () => q(".results label:last-child select");
+  await until(() => q("[data-outcomes]"));
+  assert(left().textContent.includes("aold12345678"));
+  for (const select of [left(), right()]) {
+    select.selectedIndex = 1;
+    select.dispatchEvent(new w.Event("change"));
+  }
+  await until(() =>
+    w.location.hash.includes(
+      "baselineRun=aold12345678&currentRun=bold12345678",
+    ),
+  );
+  q("[data-refresh]").click();
+  await until(() => q("[data-outcomes]"));
+  assert.equal(left().value, "aold12345678");
+  assert.equal(right().value, "bold12345678");
+  q("[data-outcomes]").click();
+  await until(() => q("[data-settings]"));
+  assert.match(
+    w.location.hash,
+    /evaluation=bold12345678&baseline=aold12345678/,
+  );
+  q("[data-settings]").click();
+  await until(() => q("[data-outcomes]"));
+  assert.equal(left().value, "aold12345678");
+  assert.equal(right().value, "bold12345678");
+  q("[data-swap]").click();
+  await until(() => q("[data-outcomes]") && left().value === "bold12345678");
+  assert.equal(right().value, "aold12345678");
+  const baseline = q(".revisions select");
+  baseline.value = "c";
+  baseline.dispatchEvent(new w.Event("change"));
+  await until(() => q("[data-outcomes]") && left().value === "cnew12345678");
+  assert.equal(right().value, "aold12345678");
+});
+
+for (const invalid of ["missing", "cold12345678", ""]) {
+  test(
+    "a missing or mismatched grade needs an explicit replacement · " + invalid,
+    async (t) => {
+      const { q, w, until } = outcomeView(
+        t,
+        pairQuery + "&baselineRun=" + invalid + "&currentRun=bold12345678",
+      );
+      await until(() => q("[data-outcomes]"));
+      const left = q(".results select");
+      assert.equal(left.value, "");
+      assert(q("[data-outcomes]").disabled);
+      assert.match(q(".results [role=status]").textContent, /unavailable/);
+      left.value = "aold12345678";
+      left.dispatchEvent(new w.Event("change"));
+      assert(!q("[data-outcomes]").disabled);
+      q("[data-outcomes]").click();
+      await until(() => q("[data-settings]"));
+      assert.match(
+        w.location.hash,
+        /evaluation=bold12345678&baseline=aold12345678/,
+      );
+    },
+  );
+}

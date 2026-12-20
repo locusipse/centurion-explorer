@@ -10,6 +10,8 @@ export function resolve(hash, sets, base) {
       job: p.get("job"),
       definition: p.get("definition"),
       against: p.get("against"),
+      baselineRun: p.get("baselineRun"),
+      currentRun: p.get("currentRun"),
       evaluation: p.get("evaluation"),
       baseline: p.get("baseline"),
       query: p.get("q") || "",

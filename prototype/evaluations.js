@@ -21,7 +21,8 @@ export function evaluations(
 ) {
   const revision = state.definition;
   const comparing = state.against != null;
-  const settings = revision != null || comparing;
+  const hasRuns = state.baselineRun != null || state.currentRun != null;
+  const settings = revision != null || comparing || hasRuns;
   panel.innerHTML = `<div class="controls">${state.evaluation || state.job || state.baseline || settings ? '<button class="border" data-all>All evaluations</button>' : `<input type="search" aria-label="Find evaluation" placeholder="Name, status or ID" value="${esc(state.query || "")}">`}<button class="border" data-refresh>Refresh</button>${space}${destination("evals", "Manage evaluations")}</div><div class="revisions"></div><div class="definition-actions"><div class="editor"></div><div class="launcher"></div></div><div class="jobs"></div><div class="results"></div>`;
   const results = panel.querySelector(".results"),
     revisions = panel.querySelector(".revisions"),
@@ -59,7 +60,7 @@ export function evaluations(
       return;
     }
     if (state.baseline) {
-      compare(results, runs, state, open);
+      compare(results, runs, state, open, definitions);
       return;
     }
     if (state.evaluation) {
@@ -151,7 +152,13 @@ export function evaluations(
       if (!panel.isConnected) return;
       definitions = data.definitions ?? [];
       if (settings) {
-        if (state.job || state.evaluation || state.baseline || !revision) {
+        if (
+          state.job ||
+          state.evaluation ||
+          state.baseline ||
+          !revision ||
+          (hasRuns && !comparing)
+        ) {
           results.textContent =
             "Invalid revision link. Return to all evaluations and select a saved revision.";
           return;
@@ -162,8 +169,27 @@ export function evaluations(
             "Saved revision unavailable. Return to all evaluations to choose a revision.";
           return;
         }
-        const showRevision = (id, against) =>
-          open(null, null, null, id, against);
+        const showRevision = (id, against) => {
+          const runFor = (revisionId) =>
+            revisionId === revision
+              ? state.currentRun
+              : revisionId === state.against
+                ? state.baselineRun
+                : undefined;
+          open(
+            null,
+            null,
+            null,
+            id,
+            against,
+            against
+              ? {
+                  baselineRun: runFor(against),
+                  currentRun: runFor(id),
+                }
+              : undefined,
+          );
+        };
         if (comparing) {
           results.replaceChildren();
           await revisionCompare(
@@ -175,6 +201,13 @@ export function evaluations(
             api,
             signal,
           );
+          if (
+            panel.isConnected &&
+            !signal.aborted &&
+            revision !== state.against &&
+            definitions.some((d) => d.revision === state.against)
+          )
+            revisionOutcomes(results, runs, state, open, save);
           if (scroll && panel.isConnected)
             panel.parentElement.scrollTop = scroll;
           scroll = 0;
@@ -270,7 +303,13 @@ function details(c) {
  ${typeof c.overlap_ns === "number" ? `<small>${c.overlap_ns / 1e6} ms observed</small>` : ""}
  ${typeof c.minimum_ms === "number" ? `<small>${c.minimum_ms} ms required</small>` : ""}`;
 }
-function compare(host, runs, state, open) {
+function runLabeler(runs) {
+  const suffixes = runs.map((run) => run.id.slice(-8));
+  const unique = new Set(suffixes).size === runs.length;
+  return (run) => esc(unique ? run.id.slice(-8) : run.id);
+}
+
+function compare(host, runs, state, open, definitions) {
   const a = runs.find((r) => r.id === state.baseline),
     b = runs.find((r) => r.id === state.evaluation);
   if (!a || !b || a === b) {
@@ -278,8 +317,10 @@ function compare(host, runs, state, open) {
       "Comparison unavailable. Select two different evaluations from history.";
     return;
   }
+  const label = runLabeler(runs);
   const select = (name, selected, other) =>
-    `<label>${name}<select aria-label="${name}">${runs.map((r, i) => `<option value="${i}" ${r === selected ? "selected" : ""} ${r === other ? "disabled" : ""}>${esc(r.name)} · ${esc(r.status)} · ${esc(r.id.slice(-8))} · ${when(r.started_at)} UTC</option>`).join("")}</select></label>`;
+    `<label>${name}<select aria-label="${name}">${runs.map((r, i) => `<option value="${i}" ${r === selected ? "selected" : ""} ${r === other ? "disabled" : ""}>${esc(r.name)} · ${esc(r.status)} · ${label(r)} · ${when(r.started_at)} UTC</option>`).join("")}</select></label>`;
+  const wrapName = (name) => esc(name).replace(/[_/]/g, "$&<wbr>");
   const index = (r) => new Map(r.stages.map((s) => [s.name, s]));
   const left = index(a),
     right = index(b);
@@ -296,7 +337,7 @@ function compare(host, runs, state, open) {
     const l = left.get(stage),
       r = right.get(stage);
     rows.push(
-      `<tr class="stage"><th scope="row">${esc(stage)}</th><td>${esc(l?.status ?? "Missing")}</td><td>${esc(r?.status ?? "Missing")}</td></tr>`,
+      `<tr class="stage"><th scope="row">${wrapName(stage)}</th><td>${esc(l?.status ?? "Missing")}</td><td>${esc(r?.status ?? "Missing")}</td></tr>`,
     );
     const checks = (s) => new Map(s?.checks.map((c) => [c.name, c]) ?? []);
     const x = checks(l),
@@ -307,7 +348,7 @@ function compare(host, runs, state, open) {
         different = before?.status !== after?.status;
       if (different) changed++;
       rows.push(
-        `<tr class="${different ? "changed" : ""}"><th scope="row">${esc(name)}</th><td>${cell(before)}</td><td>${cell(after)}</td></tr>`,
+        `<tr class="${different ? "changed" : ""}"><th scope="row">${wrapName(name)}</th><td>${cell(before)}</td><td>${cell(after)}</td></tr>`,
       );
     }
   }
@@ -316,10 +357,77 @@ function compare(host, runs, state, open) {
  <p>${changed} check ${changed === 1 ? "status difference" : "status differences"} including missing checks</p>
  <table aria-label="Evaluation comparison"><thead><tr><th>Evidence</th><th>Baseline</th><th>Candidate</th></tr></thead><tbody>
  ${pair("Result", a.status, b.status)}<tr><th scope="row">Definition</th><td>${revision(a.revision)}</td><td>${revision(b.revision)}</td></tr>${pair("Profile", a.profile, b.profile)}${pair("Grader", a.grader, b.grader)}${rows.join("")}</tbody></table>`;
+  if (
+    a.revision !== b.revision &&
+    [a, b].every((run) => definitions.some((d) => d.revision === run.revision))
+  ) {
+    const settings = document.createElement("button");
+    settings.className = "border";
+    settings.dataset.settings = "";
+    settings.textContent = "Compare settings";
+    settings.onclick = () =>
+      open(null, null, null, b.revision, a.revision, {
+        baselineRun: a.id,
+        currentRun: b.id,
+      });
+    host.querySelector(".controls").append(settings);
+  }
   const [base, candidate] = host.querySelectorAll("select");
   base.onchange = () => open(b.id, runs[base.value].id);
   candidate.onchange = () => open(runs[candidate.value].id, a.id);
   host.querySelector("[data-swap]").onclick = () => open(a.id, b.id);
   host.querySelector("[data-base]").onclick = () => open(a.id);
   host.querySelector("[data-candidate]").onclick = () => open(b.id);
+}
+
+function revisionOutcomes(host, runs, state, open, save) {
+  const groups = [state.against, state.definition].map((revision) =>
+    runs.filter((run) => run.revision === revision),
+  );
+  const picker = (name, group, requested) => {
+    const missing =
+      requested != null && !group.some((run) => run.id === requested);
+    const label = runLabeler(group);
+    const options = group
+      .map(
+        (run) =>
+          `<option value="${esc(run.id)}" ${requested === run.id ? "selected" : ""}>${esc(run.status)} · ${label(run)} · ${when(run.started_at)} UTC</option>`,
+      )
+      .join("");
+    const placeholder = missing
+      ? '<option value="" disabled selected>Choose another run</option>'
+      : "";
+    return `<label>${name}<select aria-label="${name}" ${group.length ? "" : "disabled"}>${group.length ? placeholder + options : '<option value="">No graded runs</option>'}</select></label>`;
+  };
+  host.innerHTML = `<h2>Graded runs</h2><div class="pair">${picker("Baseline run", groups[0], state.baselineRun)}${picker("Current run", groups[1], state.currentRun)}</div><p role="status"></p>`;
+  const [left, right] = host.querySelectorAll("select");
+  const status = host.querySelector("[role=status]");
+  const empty = groups.some((group) => !group.length);
+  const compare = document.createElement("button");
+  compare.className = "border";
+  compare.dataset.outcomes = "";
+  compare.textContent = "Compare results";
+  if (!empty) host.append(compare);
+  function update() {
+    compare.disabled = !left.value || !right.value;
+    status.textContent = empty
+      ? "Both revisions need a graded run to compare results."
+      : compare.disabled
+        ? "A linked run is unavailable for this revision. Choose another run to compare."
+        : "";
+    status.hidden = !status.textContent;
+  }
+  function remember() {
+    if (!host.isConnected) return;
+    state.baselineRun = left.value;
+    state.currentRun = right.value;
+    save();
+    update();
+  }
+  left.onchange = right.onchange = remember;
+  compare.onclick = () => {
+    remember();
+    if (!compare.disabled) open(right.value, left.value);
+  };
+  update();
 }
