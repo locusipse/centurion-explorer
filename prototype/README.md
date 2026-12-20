@@ -101,3 +101,5 @@ Under **Graded runs**, each selector lists only reports from its own revision, n
 Selecting a run records both exact IDs in the link as `baselineRun` and `currentRun`. Refresh keeps the pair. Swapping revisions moves their runs with them, and replacing one revision preserves the other selection. If a linked run is missing or belongs to another revision, choose a replacement before comparing.
 
 **Changed checks only** hides identical checks and unchanged stages in a report comparison. Thresholds, overlap, expected and observed values, and detail messages count as changes even if the verdict stays the same. Added and removed checks are relative to the baseline. Swap reverses that direction. The comparison link preserves the filter with `changes=1`.
+
+Select a check name in a result comparison to isolate that check within its stage. **Copy link** includes both run IDs and the exact `checkStage` and `check` names. **Swap** keeps the selected check. **Back to comparison** restores the previous filter.

@@ -11,6 +11,8 @@ export function resolve(hash, sets, base) {
       definition: p.get("definition"),
       against: p.get("against"),
       changesOnly: p.get("changes") === "1",
+      checkStage: p.get("checkStage"),
+      checkName: p.get("check"),
       baselineRun: p.get("baselineRun"),
       currentRun: p.get("currentRun"),
       evaluation: p.get("evaluation"),

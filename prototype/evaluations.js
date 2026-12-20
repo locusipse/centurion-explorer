@@ -18,12 +18,26 @@ export function evaluations(
   open,
   scroll,
   session,
+  focusCheck,
 ) {
   const revision = state.definition;
   const comparing = state.against != null;
   const hasRuns = state.baselineRun != null || state.currentRun != null;
   const settings = revision != null || comparing || hasRuns;
-  panel.innerHTML = `<div class="controls">${state.evaluation || state.job || state.baseline || settings ? '<button class="border" data-all>All evaluations</button>' : `<input type="search" aria-label="Find evaluation" placeholder="Name, status or ID" value="${esc(state.query || "")}">`}<button class="border" data-refresh>Refresh</button>${space}${destination("evals", "Manage evaluations")}</div><div class="revisions"></div><div class="definition-actions"><div class="editor"></div><div class="launcher"></div></div><div class="jobs"></div><div class="results"></div>`;
+  const focused = state.checkStage != null || state.checkName != null;
+  const invalidFocus =
+    focused &&
+    (!state.checkStage ||
+      !state.checkName ||
+      !(
+        (state.baseline && state.evaluation && !settings && !state.job) ||
+        (comparing &&
+          revision &&
+          !state.evaluation &&
+          !state.baseline &&
+          !state.job)
+      ));
+  panel.innerHTML = `<div class="controls">${state.evaluation || state.job || state.baseline || settings || invalidFocus ? '<button class="border" data-all>All evaluations</button>' : `<input type="search" aria-label="Find evaluation" placeholder="Name, status or ID" value="${esc(state.query || "")}">`}<button class="border" data-refresh>Refresh</button>${space}${destination("evals", "Manage evaluations")}</div><div class="revisions"></div><div class="definition-actions"><div class="editor"></div><div class="launcher"></div></div><div class="jobs"></div><div class="results"></div>`;
   const results = panel.querySelector(".results"),
     revisions = panel.querySelector(".revisions"),
     filter = panel.querySelector("input"),
@@ -60,7 +74,7 @@ export function evaluations(
       return;
     }
     if (state.baseline) {
-      compare(results, runs, state, open, definitions, save);
+      compare(results, runs, state, open, definitions, save, focusCheck);
       return;
     }
     if (state.evaluation) {
@@ -151,6 +165,11 @@ export function evaluations(
       jobs = data.jobs ?? [];
       if (!panel.isConnected) return;
       definitions = data.definitions ?? [];
+      if (invalidFocus) {
+        results.innerHTML =
+          '<p role="alert">Incomplete check link. Choose a comparison and select a check within its stage.</p>';
+        return;
+      }
       if (settings) {
         if (
           state.job ||
@@ -320,7 +339,7 @@ function runLabeler(runs) {
   return (run) => esc(unique ? run.id.slice(-8) : run.id);
 }
 
-function compare(host, runs, state, open, definitions, save) {
+function compare(host, runs, state, open, definitions, save, focusCheck) {
   const a = runs.find((r) => r.id === state.baseline),
     b = runs.find((r) => r.id === state.evaluation);
   if (!a || !b || a === b) {
@@ -343,6 +362,8 @@ function compare(host, runs, state, open, definitions, save) {
     `<tr><th scope="row">${name}</th><td>${esc(String(l ?? "—"))}</td><td>${esc(String(r ?? "—"))}</td></tr>`;
   const cell = (c) => (c ? `${verdict(c.status)}${details(c)}` : "Missing");
   const rows = [];
+  const focused = state.checkStage != null || state.checkName != null;
+  const targets = [];
   const counts = { added: 0, removed: 0, status: 0, details: 0 };
   let stageChanges = 0;
   const fields = [
@@ -353,6 +374,7 @@ function compare(host, runs, state, open, definitions, save) {
     ["detail", "Details"],
   ];
   for (const stage of new Set([...left.keys(), ...right.keys()])) {
+    if (focused && state.checkStage !== stage) continue;
     const l = left.get(stage),
       r = right.get(stage);
     const stageRows = [];
@@ -362,6 +384,7 @@ function compare(host, runs, state, open, definitions, save) {
     const x = checks(l),
       y = checks(r);
     for (const name of new Set([...x.keys(), ...y.keys()])) {
+      if (focused && state.checkName !== name) continue;
       const before = x.get(name),
         after = y.get(name);
       const reasons = [];
@@ -384,10 +407,15 @@ function compare(host, runs, state, open, definitions, save) {
       }
       const different = reasons.length > 0;
       includeStage ||= different;
+      const target = targets.push({ stage, name }) - 1;
+      const title = focused
+        ? wrapName(name)
+        : `<button type="button" class="check-link" data-focus-check="${target}">${wrapName(name)}</button>`;
       stageRows.push(
-        `<tr class="${different ? "changed" : ""}" ${different ? "" : "data-unchanged"}><th scope="row">${wrapName(name)}${different ? "<small>" + reasons.join(" · ") + "</small>" : ""}</th><td>${cell(before)}</td><td>${cell(after)}</td></tr>`,
+        `<tr class="${different ? "changed" : ""}" ${different ? "" : "data-unchanged"}><th scope="row">${title}${different ? "<small>" + reasons.join(" · ") + "</small>" : ""}</th><td>${cell(before)}</td><td>${cell(after)}</td></tr>`,
       );
     }
+    if (focused && !stageRows.length) continue;
     rows.push(
       `<tr class="stage" ${includeStage ? "" : "data-unchanged"}><th scope="row">${wrapName(stage)}</th><td>${esc(l?.status ?? "Missing")}</td><td>${esc(r?.status ?? "Missing")}</td></tr>`,
       ...stageRows,
@@ -426,21 +454,41 @@ function compare(host, runs, state, open, definitions, save) {
       });
     host.querySelector(".controls").append(settings);
   }
-  const filter = host.querySelector("[data-changes]");
-  const applyFilter = () => {
-    for (const row of host.querySelectorAll("[data-unchanged]"))
-      row.hidden = filter.checked;
-  };
-  filter.onchange = () => {
-    state.changesOnly = filter.checked;
+  if (focused) {
+    const controls = host.querySelector(".check-filter");
+    controls.innerHTML =
+      '<button class="border" data-return-checks>Back to comparison</button><span role="status"></span>';
+    controls.querySelector("[data-return-checks]").onclick = () =>
+      focusCheck(null, null);
+    controls.querySelector("[role=status]").textContent = targets.length
+      ? "Selected check"
+      : "Check unavailable in this stage. Return to the comparison to select another check.";
+  } else {
+    for (const button of host.querySelectorAll("[data-focus-check]")) {
+      const { stage, name } = targets[button.dataset.focusCheck];
+      button.setAttribute("aria-label", name);
+      button.title = "Focus " + stage + " / " + name;
+      button.onclick = () => focusCheck(stage, name);
+    }
+    const filter = host.querySelector("[data-changes]");
+    const applyFilter = () => {
+      for (const row of host.querySelectorAll("[data-unchanged]"))
+        row.hidden = filter.checked;
+    };
+    filter.onchange = () => {
+      state.changesOnly = filter.checked;
+      applyFilter();
+      save();
+    };
     applyFilter();
-    save();
-  };
-  applyFilter();
+  }
   const [base, candidate] = host.querySelectorAll("select");
   base.onchange = () => open(b.id, runs[base.value].id);
   candidate.onchange = () => open(runs[candidate.value].id, a.id);
-  host.querySelector("[data-swap]").onclick = () => open(a.id, b.id);
+  host.querySelector("[data-swap]").onclick = () =>
+    focused
+      ? focusCheck(state.checkStage, state.checkName, true)
+      : open(a.id, b.id);
   host.querySelector("[data-base]").onclick = () => open(a.id);
   host.querySelector("[data-candidate]").onclick = () => open(b.id);
 }

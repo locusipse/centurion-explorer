@@ -2256,3 +2256,136 @@ test("identical reports can reveal all checks again without reloading", async (t
   q("[data-changes]").click();
   assert(!q("tr[hidden]"));
 });
+
+test("focus links use exact stage and check names across swap and return", async (t) => {
+  const stages = [false, true].map((after) =>
+    ["first", "second & #"].map((name) => ({
+      name,
+      status: "pass",
+      checks: [
+        { name: "x/?&=+", status: after ? "fail" : "pass", detail: name },
+      ],
+    })),
+  );
+  const { w, q, mount, until } = changedChecksView(t, stages);
+  await until(() => q("[data-focus-check]"));
+  q('[data-focus-check="1"]').click();
+  await until(() => q("[data-return-checks]"));
+  const params = new URLSearchParams(w.location.hash.slice(1));
+  assert.equal(params.get("checkStage"), "second & #");
+  assert.equal(params.get("check"), "x/?&=+");
+  assert(!q("table").textContent.includes("first"));
+  q("[data-swap]").click();
+  await until(() => q("[data-return-checks]"));
+  assert.match(q("tr.changed").textContent, /fail.*pass/s);
+  q("[data-return-checks]").click();
+  await until(() => q("[data-changes]")?.checked);
+  assert.equal(q("table").querySelectorAll("[data-focus-check]").length, 2);
+});
+
+test("a stale stage link never substitutes a check with the same name", async (t) => {
+  const runs = ["a", "b"].map((id) => ({
+    id,
+    name: "demo",
+    revision: "rev",
+    started_at: "2026-01-01",
+    status: "pass",
+    stages: [
+      {
+        name: "other",
+        status: "pass",
+        checks: [{ name: "same_check", status: "pass" }],
+      },
+    ],
+  }));
+  const { q, mount, until } = viewer(
+    t,
+    "#view=Evaluations&evaluation=b&baseline=a&checkStage=missing&check=same_check",
+    (_, path) =>
+      path === "/prototype/evaluations"
+        ? { runs }
+        : { data: [run("kid")], evals: true },
+  );
+  t.after(mount());
+  await until(() => q("[data-return-checks]"));
+  assert.match(q(".check-filter").textContent, /unavailable/);
+  assert(!q("tr.stage"));
+  q("[data-return-checks]").click();
+  await until(() => q("[data-focus-check]"));
+  assert.equal(
+    q("[data-focus-check]").getAttribute("aria-label"),
+    "same_check",
+  );
+});
+
+for (const link of [
+  "check=x",
+  "checkStage=one&check=x&evaluation=a",
+  "checkStage=one&baseline=a&evaluation=b",
+  "checkStage=&check=x&baseline=a&evaluation=b",
+  "job=job&checkStage=one&check=x&baseline=a&evaluation=b",
+]) {
+  test(
+    "incomplete check links never fall through to launch or unrelated content · " +
+      link,
+    async (t) => {
+      const { q, until } = revisionViewer(t, link, []);
+      await until(() => q(".results [role=alert]"));
+      assert(!q("[data-launch]"));
+      assert(!q("[data-edit-definition]"));
+      q("[data-all]").click();
+      await until(() => q("[data-edit-definition]"));
+    },
+  );
+}
+
+test("focused check survives settings, exact results and a refreshed missing side", async (t) => {
+  const definitions = ["a", "b"].map((revision) => ({
+    id: "demo",
+    revision,
+    kind: "colours",
+    source: "saved",
+    minimum_overlap_ms: 1,
+  }));
+  const runs = definitions.map(({ revision }) => ({
+    id: revision,
+    name: "demo",
+    revision,
+    started_at: "2026-01-01",
+    status: "pass",
+    stages: [
+      {
+        name: "flow",
+        status: "pass",
+        checks: [
+          { name: "same", status: "pass" },
+          { name: "wrong", status: "pass" },
+        ],
+      },
+    ],
+  }));
+  const { q, w, until, mount } = viewer(
+    t,
+    "#view=Evaluations&evaluation=b&baseline=a&checkStage=flow&check=same&changes=1",
+    (_, path) =>
+      path === "/prototype/evaluations"
+        ? { runs, definitions }
+        : { data: [run("kid")], evals: true },
+  );
+  t.after(mount());
+  await until(() => q("[data-settings]"));
+  assert(!q("tr[hidden]"));
+  q("[data-settings]").click();
+  await until(() => q("[data-outcomes]"));
+  assert.match(w.location.hash, /checkStage=flow&check=same/);
+  q("[data-outcomes]").click();
+  await until(() => q("[data-return-checks]"));
+  assert(!q("table").textContent.includes("wrong"));
+  runs[1].stages[0].checks.shift();
+  q("[data-refresh]").click();
+  await until(() => q(".changed"));
+  assert.match(q(".changed").textContent, /Removed.*Missing/);
+  q("[data-return-checks]").click();
+  await until(() => q("[data-changes]")?.checked);
+  assert(!w.location.hash.includes("checkStage"));
+});

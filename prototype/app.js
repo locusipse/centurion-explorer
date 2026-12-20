@@ -213,6 +213,8 @@ export function mountApp(
           ...(state.currentRun != null ? { currentRun: state.currentRun } : {}),
           ...(state.evaluation ? { evaluation: state.evaluation } : {}),
           ...(state.baseline ? { baseline: state.baseline } : {}),
+          ...(state.checkStage != null ? { checkStage: state.checkStage } : {}),
+          ...(state.checkName != null ? { check: state.checkName } : {}),
           ...(state.changesOnly && (state.baseline || state.against)
             ? { changes: "1" }
             : {}),
@@ -317,6 +319,9 @@ export function mountApp(
                 definition,
                 against,
                 changesOnly: !!(baseline || against) && s.changesOnly,
+                ...(baseline || against
+                  ? { checkStage: s.checkStage, checkName: s.checkName }
+                  : {}),
                 baselineRun: pair?.baselineRun,
                 currentRun: pair?.currentRun,
               },
@@ -324,6 +329,17 @@ export function mountApp(
             ),
           restore?.scroll,
           evaluationLaunch,
+          (checkStage, checkName, swap = false) =>
+            go(
+              {
+                ...s,
+                checkStage,
+                checkName,
+                evaluation: swap ? s.baseline : s.evaluation,
+                baseline: swap ? s.evaluation : s.baseline,
+              },
+              true,
+            ),
         );
       } else if (s.view === "Workflows") {
         $("head").innerHTML = "<div class=heading><h1>Workflows</h1></div>";
