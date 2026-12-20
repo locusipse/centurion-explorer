@@ -62,7 +62,7 @@ function invoke<T>(runner: Runner, request: object) {
 
 // Keep expected payloads, raw evidence and local workbench paths out of the prototype.
 export async function evaluationHistory(runner: Runner) {
-  const { runs, definitions = [], live_sources = [] } = await invoke<Dashboard>(runner, { op: "list" });
+  const { runs, definitions = [], live_sources = [], live_jobs = [] } = await invoke<Dashboard>(runner, { op: "list" });
   const history = runs.map(({ id, started_at, definition, report }) => ({
     id, started_at, name: definition.id, revision: definition.revision,
     status: report.status, grader: report.grader_version, profile: report.profile,
@@ -78,6 +78,11 @@ export async function evaluationHistory(runner: Runner) {
   }));
   return {
     runs: history,
+    jobs: live_jobs.map(({ id, source, revision, profile, state, stage, created_at, updated_at,
+      estimated_cost_cents, approved_cost_cents, minimum_overlap_ms, run_ids, case_sha256, report }) => ({
+      id, source, revision, profile, state, stage, created_at, updated_at, estimated_cost_cents, approved_cost_cents,
+      minimum_overlap_ms, run_ids, case_sha256, verdict: report?.status,
+    })),
     definitions: definitions.map(({ id, revision, source, kind, expected_status, expected_result, minimum_overlap_ms }) =>
       ({ id, revision, source, kind, expected_status, checks_result: expected_result !== undefined, minimum_overlap_ms })),
     live: live_sources.map(({ id, label, revision, profile, case_sha256, estimated_cost_cents, approved_cost_cents, minimum_overlap_ms }) =>

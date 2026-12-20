@@ -1418,7 +1418,7 @@ test("live evaluation approval resets on selection change, cancel is inert, and 
   const send = q("[data-confirm]");
   send.click();
   send.click();
-  await until(() => q(".launcher a"));
+  await until(() => w.location.hash.includes("job=job"));
   assert.deepEqual(posts, [
     {
       op: "live_start",
@@ -1430,4 +1430,100 @@ test("live evaluation approval resets on selection change, cancel is inert, and 
     },
   ]);
   assert(!w.location.hash.includes("confirmed"));
+});
+
+test("active evaluation jobs poll status, load a finished verdict once and link to its report", async (t) => {
+  const id = "a".repeat(32);
+  let polls = 0,
+    finished = false;
+  const { w, q, mount, until } = viewer(
+    t,
+    "#view=Evaluations&job=" + id,
+    (params, path) => {
+      if (path === "/evals") {
+        assert.equal(params.get("job"), id);
+        assert.equal(params.get("format"), "json");
+        polls++;
+        finished = true;
+        return { state: "finished" };
+      }
+      if (path === "/prototype/evaluations")
+        return {
+          jobs: [
+            {
+              id,
+              source: "live <img>",
+              profile: "test",
+              state: finished ? "finished" : "running",
+              stage: finished ? "complete" : "grading",
+              updated_at: "2026-01-01",
+              estimated_cost_cents: 15,
+              approved_cost_cents: 25,
+              ...(finished ? { verdict: "pass" } : {}),
+            },
+          ],
+          runs: finished
+            ? [
+                {
+                  id,
+                  status: "pass",
+                  name: "graded",
+                  started_at: "2026-01-01",
+                  grader: 1,
+                  revision: "rev",
+                  stages: [],
+                },
+              ]
+            : [],
+        };
+      return { data: [run("kid")], evals: true };
+    },
+  );
+  Object.defineProperty(w.document, "hidden", { value: false });
+  const real = w.setTimeout.bind(w);
+  w.setTimeout = (fn, ms, ...args) => real(fn, ms === 3000 ? 25 : ms, ...args);
+  t.after(mount());
+  await until(() => q("[data-report]"));
+  assert(!q(".results img"));
+  assert.match(q(".results").textContent, /25 US cents/);
+  assert.match(q(".evaluations [role=status]").textContent, /Verdict · pass/);
+  assert.doesNotMatch(
+    q(".evaluations [role=status]").textContent,
+    /finished · complete/,
+  );
+  assert.equal(polls, 1);
+  q("[data-report]").click();
+  await until(() => q(".results h2")?.textContent.includes("graded"));
+  assert.match(w.location.hash, /evaluation=aaaa/);
+  assert(!w.location.hash.includes("job="));
+});
+
+test("interrupted job links never open an unavailable report", async (t) => {
+  const { q, mount, until } = viewer(
+    t,
+    "#view=Evaluations&job=missing-report",
+    (_, path) =>
+      path === "/prototype/evaluations"
+        ? {
+            jobs: [
+              {
+                id: "missing-report",
+                source: "fixture",
+                state: "interrupted",
+                stage: "interrupted",
+                verdict: "incomplete",
+                updated_at: "2026-01-01",
+              },
+            ],
+            runs: [],
+          }
+        : { data: [run("kid")], evals: true },
+  );
+  t.after(mount());
+  await until(() => q(".evaluations [role=status]"));
+  assert.match(q(".evaluations [role=status]").textContent, /incomplete/);
+  assert(!q("[data-report]"));
+  assert(
+    q(".evaluations .results a").href.endsWith("evals?job=missing-report"),
+  );
 });

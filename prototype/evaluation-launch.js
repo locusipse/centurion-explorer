@@ -1,14 +1,6 @@
 import { esc } from "@locusipse/ui-framework";
 
-export function launchPanel(
-  host,
-  data,
-  api,
-  destination,
-  open,
-  session,
-  refresh,
-) {
+export function launchPanel(host, data, api, open, session, refresh) {
   const choices = [
     ...(data.definitions ?? []).map((d) => ({
       d,
@@ -30,8 +22,11 @@ export function launchPanel(
       return;
     }
     if (session.message) {
-      host.innerHTML = `<p role="status">${esc(session.message)} ${session.job ? destination("evals?job=" + encodeURIComponent(session.job), "View live job") : ""}</p>`;
+      host.innerHTML = `<p role="status">${esc(session.message)} ${session.job ? '<button class="border" data-job>View live job</button>' : ""}</p>`;
     }
+    if (session.job)
+      host.querySelector("[data-job]").onclick = () =>
+        open(null, null, session.job);
     if (!choices.length) return;
     const controls = document.createElement("div");
     host.append(controls);
@@ -126,6 +121,7 @@ export function launchPanel(
       if (live) {
         session.job = id;
         session.message = "Live evaluation submitted.";
+        if (host.isConnected) open(null, null, id);
       } else if (host.isConnected) open(id);
       else session.message = "Evaluation finished. Refresh to see the result.";
     } catch {

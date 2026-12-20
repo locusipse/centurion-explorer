@@ -1,3 +1,4 @@
+import { liveJob, jobList } from "./evaluation-jobs.js";
 import { launchPanel } from "./evaluation-launch.js";
 import { esc, space, when } from "@locusipse/ui-framework";
 
@@ -12,11 +13,13 @@ export function evaluations(
   scroll,
   session,
 ) {
-  panel.innerHTML = `<div class="controls">${state.evaluation ? '<button class="border" data-all>All evaluations</button>' : `<input type="search" aria-label="Find evaluation" placeholder="Name, status or ID" value="${esc(state.query || "")}">`}<button class="border" data-refresh>Refresh</button>${space}${destination("evals", "Manage evaluations")}</div><div class="launcher"></div><div class="results"></div>`;
+  panel.innerHTML = `<div class="controls">${state.evaluation || state.job || state.baseline ? '<button class="border" data-all>All evaluations</button>' : `<input type="search" aria-label="Find evaluation" placeholder="Name, status or ID" value="${esc(state.query || "")}">`}<button class="border" data-refresh>Refresh</button>${space}${destination("evals", "Manage evaluations")}</div><div class="launcher"></div><div class="jobs"></div><div class="results"></div>`;
   const results = panel.querySelector(".results"),
     filter = panel.querySelector("input"),
     refresh = panel.querySelector("[data-refresh]");
-  let runs;
+  let runs,
+    jobs = [],
+    stop;
   if (filter)
     filter.oninput = () => {
       state.query = filter.value;
@@ -25,6 +28,25 @@ export function evaluations(
     };
   else panel.querySelector("[data-all]").onclick = () => open(null);
   function draw() {
+    if (state.job) {
+      const job = jobs.find((j) => j.id === state.job);
+      if (!job) {
+        results.textContent =
+          "Live job unavailable. Return to all evaluations to choose a job.";
+        return;
+      }
+      stop = liveJob(
+        results,
+        job,
+        api,
+        signal,
+        destination,
+        open,
+        read,
+        !!job.verdict && runs.some((r) => r.id === job.id),
+      );
+      return;
+    }
     if (state.baseline) {
       compare(results, runs, state, open);
       return;
@@ -38,6 +60,7 @@ export function evaluations(
       return;
     }
     const term = filter.value.trim().toLowerCase();
+    jobList(panel.querySelector(".jobs"), jobs, term, open);
     const matches = runs.filter((r) =>
       [r.name, r.status, r.id, r.revision, r.profile]
         .join(" ")
@@ -74,6 +97,8 @@ export function evaluations(
     results.prepend(button);
   }
   async function read() {
+    stop?.();
+    panel.querySelector(".jobs").replaceChildren();
     refresh.disabled = true;
     panel.querySelector(".launcher").replaceChildren();
     runs = null;
@@ -90,13 +115,13 @@ export function evaluations(
       if (!response.ok) throw Error();
       const data = await response.json();
       runs = data.runs;
+      jobs = data.jobs ?? [];
       if (!panel.isConnected) return;
       if (filter)
         launchPanel(
           panel.querySelector(".launcher"),
           data,
           api,
-          destination,
           open,
           session,
           refresh,

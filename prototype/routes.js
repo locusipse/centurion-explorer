@@ -7,6 +7,7 @@ export function resolve(hash, sets, base) {
   if (p.get("view") === "Evaluations")
     return {
       view: "Evaluations",
+      job: p.get("job"),
       evaluation: p.get("evaluation"),
       baseline: p.get("baseline"),
       query: p.get("q") || "",

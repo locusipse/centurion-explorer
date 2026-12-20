@@ -204,6 +204,7 @@ export function mountApp(
         "#" +
         new URLSearchParams({
           view: state.view,
+          ...(state.job ? { job: state.job } : {}),
           ...(state.evaluation ? { evaluation: state.evaluation } : {}),
           ...(state.baseline ? { baseline: state.baseline } : {}),
           ...(state.query ? { q: state.query } : {}),
@@ -296,9 +297,15 @@ export function mountApp(
           destination,
           signal,
           () => navigation.write(hash(s)),
-          (evaluation, baseline) =>
+          (evaluation, baseline, job) =>
             go(
-              { view: "Evaluations", query: s.query, evaluation, baseline },
+              {
+                view: "Evaluations",
+                query: s.query,
+                evaluation,
+                baseline,
+                job,
+              },
               true,
             ),
           restore?.scroll,

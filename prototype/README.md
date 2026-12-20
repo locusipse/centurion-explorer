@@ -81,3 +81,7 @@ Review shows the destination and full message before sending. Edit and Cancel le
 With a local Workbench configured through `EXPLORER_EVAL_WORKBENCH` and `EXPLORER_EVAL_STORE`, open `#view=Evaluations` to search graded runs by name, status, profile, ID or definition revision. Open a result for its stage checks, workflow status, replay details and timing thresholds where recorded. Copy link keeps the evaluation ID and search query. Refresh rereads Workbench. **Compare results** opens two reports side by side. Choose a baseline and candidate, swap sides or open either report. Explorer aligns checks within each stage and highlights status changes and missing checks. Copy link preserves the pair.
 
 **Launch evaluation** reviews a saved revision or a registered live submission. Check the source and settings before running. Live jobs require explicit approval of the displayed budget. Changing submissions clears approval. Saved runs open their report when complete. If a launch result is uncertain, check history before trying again. **Manage evaluations** opens the existing page for editing definitions and managing jobs.
+
+### Live evaluation jobs
+
+Select a live job in Evaluations, or open `#view=Evaluations&job=<id>`. The detail view checks queued and running jobs every three seconds while the page is visible. Leaving the view stops polling without stopping the job. Refresh resumes updates after a failed poll. Open report links to the matching graded run when available. Full job details opens the existing Workbench controls.
