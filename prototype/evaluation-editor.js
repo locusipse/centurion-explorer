@@ -1,3 +1,4 @@
+import { expectedResult } from "./evaluation-revisions.js";
 import { esc } from "@locusipse/ui-framework";
 
 export function definitionEditor(
@@ -37,23 +38,7 @@ export function definitionEditor(
     if (selected?.checks_result) {
       trigger.textContent = "Loading settings…";
       try {
-        const response = await fetch(
-          api +
-            "prototype/evaluations?edit=" +
-            encodeURIComponent(selected.revision),
-          {
-            cache: "no-store",
-            signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-          },
-        );
-        if (!response.ok) throw Error();
-        const data = await response.json();
-        if (
-          data.revision !== selected.revision ||
-          !Object.hasOwn(data, "expected_result")
-        )
-          throw Error();
-        expected = JSON.stringify(data.expected_result, null, 2);
+        expected = await expectedResult(selected, api, signal);
       } catch {
         close();
         trigger.textContent = "Retry editing";

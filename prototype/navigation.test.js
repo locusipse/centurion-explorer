@@ -1765,3 +1765,159 @@ test("missing expected result blocks editing instead of dropping the check", asy
   assert(!q(".editor form"));
   assert(!q("[data-refresh]").disabled);
 });
+
+test("saved setting comparison keeps exact IDs, displays null versus absent and swaps sides", async (t) => {
+  const definitions = ["one", "two"].map((revision) => ({
+    id: "demo",
+    revision,
+    kind: "workflow",
+    source: "test",
+    expected_status: "completed",
+    checks_result: revision === "one",
+  }));
+  const { w, q, mount, until } = viewer(
+    t,
+    "#view=Evaluations&definition=two",
+    (params, path) =>
+      path !== "/prototype/evaluations"
+        ? { data: [run("kid")], evals: true }
+        : params.has("edit")
+          ? { revision: params.get("edit"), expected_result: null }
+          : { definitions, runs: [] },
+  );
+  t.after(mount());
+  await until(() => q("[data-compare-revisions]"));
+  q("[data-compare-revisions]").click();
+  await until(() => q(".revision-diff"));
+  assert.match(w.location.hash, /against=one/);
+  assert.match(q(".revision-diff .changed").textContent, /nullNo check/);
+  assert(!q("[data-launch]"));
+  q("[data-swap]").click();
+  await until(() =>
+    q(".revision-diff .changed")?.textContent.includes("No checknull"),
+  );
+  assert.match(w.location.hash, /against=two/);
+  q("[data-current]").click();
+  await until(() => q("[data-edit-definition]"));
+  assert.match(w.location.hash, /definition=one/);
+  assert(!w.location.hash.includes("against="));
+});
+
+function revisionViewer(t, query, definitions, load) {
+  const view = viewer(t, "#view=Evaluations&" + query, (params, path) => {
+    if (path !== "/prototype/evaluations")
+      return { data: [run("kid")], evals: true };
+    if (params.has("edit")) return load(params.get("edit"));
+    return { definitions, runs: [] };
+  });
+  t.after(view.mount());
+  return view;
+}
+const workflowRevision = (revision) => ({
+  revision,
+  id: "trial",
+  kind: "workflow",
+  source: "sample",
+  expected_status: "completed",
+  checks_result: true,
+});
+const pairQuery = "definition=b&against=a";
+
+for (const query of [
+  "against=a",
+  "definition=&against=a",
+  "definition=a&against=",
+  "definition=a&against=a",
+  "definition=missing&against=a",
+  "definition=a&against=missing",
+  "definition=b&against=a&job=j",
+]) {
+  test(
+    "invalid comparison offers no launch or substitute · " + query,
+    async (t) => {
+      const { q, until } = revisionViewer(
+        t,
+        query,
+        ["a", "b"].map(workflowRevision),
+      );
+      await until(
+        () =>
+          q(".revisions [role=alert]") ||
+          /unavailable|Invalid revision/.test(q(".results")?.textContent),
+      );
+      assert(!q(".revision-diff"));
+      assert(!q("[data-launch]"));
+      assert(!q("[data-edit-definition]"));
+      q("[data-all]").click();
+      await until(() => q("[data-edit-definition]"));
+    },
+  );
+}
+test("saved results ignore object ordering but preserve arrays and escape markup", async (t) => {
+  const a = { outer: { one: 1, two: ["<img>", false] } },
+    b = { outer: { two: ["<img>", false], one: 1 } };
+  const { q, until } = revisionViewer(
+    t,
+    pairQuery,
+    ["a", "b"].map(workflowRevision),
+    (revision) => ({ revision, expected_result: revision === "a" ? a : b }),
+  );
+  await until(() => q(".revision-diff"));
+  assert.match(q(".revisions [role=status]").textContent, /0 changed/);
+  assert(!q(".revision-diff img"));
+  assert.match(q(".revision-diff").textContent, /<img>/);
+  b.outer.two.reverse();
+  q("[data-refresh]").click();
+  await until(() => q(".revision-diff .changed"));
+  assert.match(q(".revision-diff .changed").textContent, /Expected result/);
+});
+test("missing and mismatched result receipts keep other settings visible and allow recovery", async (t) => {
+  let healthy = false;
+  const { q, until } = revisionViewer(
+    t,
+    pairQuery,
+    ["a", "b"].map(workflowRevision),
+    (revision) =>
+      healthy
+        ? { revision, expected_result: revision === "a" ? false : 0 }
+        : revision === "a"
+          ? { revision: "wrong", expected_result: "unrelated" }
+          : { revision },
+  );
+  await until(() => q(".revision-diff"));
+  assert.match(q(".revisions [role=status]").textContent, /Partial/);
+  assert.match(q(".revision-diff").textContent, /Evidence source/);
+  assert.doesNotMatch(q(".revision-diff").textContent, /unrelated/);
+  assert(!q(".revision-diff .changed"));
+  healthy = true;
+  q("[data-refresh]").click();
+  await until(() => q(".revision-diff .changed"));
+  assert.match(q(".revision-diff .changed").textContent, /false0/);
+});
+test("cross-kind comparison marks inapplicable settings and distinguishes colliding prefixes", async (t) => {
+  const a = "1".repeat(12) + "a",
+    b = "1".repeat(12) + "b";
+  const { q, until, w } = revisionViewer(
+    t,
+    "definition=" + b + "&against=" + a,
+    [
+      {
+        revision: a,
+        kind: "colours",
+        id: "trial",
+        source: "colours",
+        minimum_overlap_ms: 1,
+      },
+      { ...workflowRevision(b), checks_result: false },
+      workflowRevision("c"),
+    ],
+  );
+  await until(() => q(".revision-diff"));
+  assert.match(q(".revision-diff").textContent, /1 ms—/);
+  assert.match(q(".revision-diff").textContent, /—No check/);
+  assert(q(".pair select").textContent.includes(a));
+  q("[data-base]").click();
+  await until(() => q("[data-edit-definition]"));
+  assert(w.location.hash.includes("definition=" + a));
+  assert(!w.location.hash.includes("against="));
+});

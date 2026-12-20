@@ -205,7 +205,8 @@ export function mountApp(
         new URLSearchParams({
           view: state.view,
           ...(state.job ? { job: state.job } : {}),
-          ...(state.definition ? { definition: state.definition } : {}),
+          ...(state.definition != null ? { definition: state.definition } : {}),
+          ...(state.against != null ? { against: state.against } : {}),
           ...(state.evaluation ? { evaluation: state.evaluation } : {}),
           ...(state.baseline ? { baseline: state.baseline } : {}),
           ...(state.query ? { q: state.query } : {}),
@@ -298,7 +299,7 @@ export function mountApp(
           destination,
           signal,
           () => navigation.write(hash(s)),
-          (evaluation, baseline, job, definition) =>
+          (evaluation, baseline, job, definition, against) =>
             go(
               {
                 view: "Evaluations",
@@ -307,6 +308,7 @@ export function mountApp(
                 baseline,
                 job,
                 definition,
+                against,
               },
               true,
             ),

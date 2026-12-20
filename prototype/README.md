@@ -91,3 +91,7 @@ For incomplete jobs with both run IDs, **Regrade retained evidence** asks Workbe
 ### Saved evaluation revisions
 
 Expand **Saved revisions** in Evaluations or search by name, source, kind or revision. Each revision has a shareable link at `#view=Evaluations&definition=<revision>`. Open it to review the settings, see matching runs and prepare a launch of that exact revision. Choose **New definition** or **Edit definition** to save settings inline. Colours and workflow replay need a registered source. Document handoff uses its built-in source. Workflow replay accepts a final status and optional JSON. Blank skips the result check, while `null` requires a JSON null. Changing kind clears the selected evidence source. Save opens the revision without launching it. Unchanged settings reuse the existing revision. Cancel discards the draft. **Open classic editor** opens the original form. Use **View saved revision** on a report to return to the settings that produced it.
+
+**Compare revisions** shows saved settings side by side, highlights changes and distinguishes a skipped result check from an explicit JSON value. The link records both the current `definition` and the baseline `against`. Swap revisions to reverse the comparison.
+
+Use **View baseline revision** or **View current revision** to inspect either side. A dash means a setting does not apply. A partial comparison keeps available settings visible and marks a missing result as unavailable. Refresh retries the lookup. JSON object key order does not affect comparisons, but array order does.

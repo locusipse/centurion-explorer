@@ -1,5 +1,9 @@
 import { definitionEditor } from "./evaluation-editor.js";
-import { revisionList, revisionDetails } from "./evaluation-revisions.js";
+import {
+  revisionList,
+  revisionDetails,
+  revisionCompare,
+} from "./evaluation-revisions.js";
 import { liveJob, jobList } from "./evaluation-jobs.js";
 import { launchPanel } from "./evaluation-launch.js";
 import { esc, space, when } from "@locusipse/ui-framework";
@@ -15,9 +19,10 @@ export function evaluations(
   scroll,
   session,
 ) {
-  const revision =
-    !state.job && !state.evaluation && !state.baseline && state.definition;
-  panel.innerHTML = `<div class="controls">${state.evaluation || state.job || state.baseline || revision ? '<button class="border" data-all>All evaluations</button>' : `<input type="search" aria-label="Find evaluation" placeholder="Name, status or ID" value="${esc(state.query || "")}">`}<button class="border" data-refresh>Refresh</button>${space}${destination("evals", "Manage evaluations")}</div><div class="revisions"></div><div class="definition-actions"><div class="editor"></div><div class="launcher"></div></div><div class="jobs"></div><div class="results"></div>`;
+  const revision = state.definition;
+  const comparing = state.against != null;
+  const settings = revision != null || comparing;
+  panel.innerHTML = `<div class="controls">${state.evaluation || state.job || state.baseline || settings ? '<button class="border" data-all>All evaluations</button>' : `<input type="search" aria-label="Find evaluation" placeholder="Name, status or ID" value="${esc(state.query || "")}">`}<button class="border" data-refresh>Refresh</button>${space}${destination("evals", "Manage evaluations")}</div><div class="revisions"></div><div class="definition-actions"><div class="editor"></div><div class="launcher"></div></div><div class="jobs"></div><div class="results"></div>`;
   const results = panel.querySelector(".results"),
     revisions = panel.querySelector(".revisions"),
     filter = panel.querySelector("input"),
@@ -145,14 +150,49 @@ export function evaluations(
       jobs = data.jobs ?? [];
       if (!panel.isConnected) return;
       definitions = data.definitions ?? [];
-      if (revision) {
+      if (settings) {
+        if (state.job || state.evaluation || state.baseline || !revision) {
+          results.textContent =
+            "Invalid revision link. Return to all evaluations and select a saved revision.";
+          return;
+        }
         const selected = definitions.find((d) => d.revision === revision);
         if (!selected) {
           results.textContent =
             "Saved revision unavailable. Return to all evaluations to choose a revision.";
           return;
         }
+        const showRevision = (id, against) =>
+          open(null, null, null, id, against);
+        if (comparing) {
+          results.replaceChildren();
+          await revisionCompare(
+            revisions,
+            definitions,
+            selected,
+            state.against,
+            showRevision,
+            api,
+            signal,
+          );
+          if (scroll && panel.isConnected)
+            panel.parentElement.scrollTop = scroll;
+          scroll = 0;
+          return;
+        }
         revisionDetails(revisions, selected, destination);
+        const peer =
+          definitions.find(
+            (d) => d.id === selected.id && d.revision !== revision,
+          ) ?? definitions.find((d) => d.revision !== revision);
+        if (peer) {
+          const compare = document.createElement("button");
+          compare.className = "border";
+          compare.dataset.compareRevisions = "";
+          compare.textContent = "Compare revisions";
+          compare.onclick = () => showRevision(revision, peer.revision);
+          revisions.prepend(compare);
+        }
         runs = runs.filter((r) => r.revision === revision);
         jobs = [];
         launchPanel(
