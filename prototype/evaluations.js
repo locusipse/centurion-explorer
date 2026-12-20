@@ -60,7 +60,7 @@ export function evaluations(
       return;
     }
     if (state.baseline) {
-      compare(results, runs, state, open, definitions);
+      compare(results, runs, state, open, definitions, save);
       return;
     }
     if (state.evaluation) {
@@ -298,10 +298,21 @@ function report(run) {
 }
 
 function details(c) {
-  return ` ${c.expected && c.actual ? `<small>Expected ${esc(c.expected)} · Observed ${esc(c.actual)}</small>` : ""}
- ${c.detail ? `<small>${esc(c.detail)}</small>` : ""}
- ${typeof c.overlap_ns === "number" ? `<small>${c.overlap_ns / 1e6} ms observed</small>` : ""}
- ${typeof c.minimum_ms === "number" ? `<small>${c.minimum_ms} ms required</small>` : ""}`;
+  const values = [
+    c.expected != null && `Expected ${esc(c.expected)}`,
+    c.actual != null && `Observed ${esc(c.actual)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return [
+    values,
+    c.detail && esc(c.detail),
+    typeof c.overlap_ns === "number" && `${c.overlap_ns / 1e6} ms observed`,
+    typeof c.minimum_ms === "number" && `${c.minimum_ms} ms required`,
+  ]
+    .filter(Boolean)
+    .map((text) => `<small>${text}</small>`)
+    .join("");
 }
 function runLabeler(runs) {
   const suffixes = runs.map((run) => run.id.slice(-8));
@@ -309,7 +320,7 @@ function runLabeler(runs) {
   return (run) => esc(unique ? run.id.slice(-8) : run.id);
 }
 
-function compare(host, runs, state, open, definitions) {
+function compare(host, runs, state, open, definitions, save) {
   const a = runs.find((r) => r.id === state.baseline),
     b = runs.find((r) => r.id === state.evaluation);
   if (!a || !b || a === b) {
@@ -319,7 +330,7 @@ function compare(host, runs, state, open, definitions) {
   }
   const label = runLabeler(runs);
   const select = (name, selected, other) =>
-    `<label>${name}<select aria-label="${name}">${runs.map((r, i) => `<option value="${i}" ${r === selected ? "selected" : ""} ${r === other ? "disabled" : ""}>${esc(r.name)} · ${esc(r.status)} · ${label(r)} · ${when(r.started_at)} UTC</option>`).join("")}</select></label>`;
+    `<label>${name}<select aria-label="${name}">${runs.map((r, i) => `<option value="${i}" ${r === selected ? "selected" : ""} ${r === other ? "disabled" : ""}>${label(r)} · ${esc(r.status)} · ${esc(r.name)}${r === selected ? "" : " · " + when(r.started_at) + " UTC"}</option>`).join("")}</select><small>${when(selected.started_at)} UTC</small></label>`;
   const wrapName = (name) => esc(name).replace(/[_/]/g, "$&<wbr>");
   const index = (r) => new Map(r.stages.map((s) => [s.name, s]));
   const left = index(a),
@@ -332,29 +343,72 @@ function compare(host, runs, state, open, definitions) {
     `<tr><th scope="row">${name}</th><td>${esc(String(l ?? "—"))}</td><td>${esc(String(r ?? "—"))}</td></tr>`;
   const cell = (c) => (c ? `${verdict(c.status)}${details(c)}` : "Missing");
   const rows = [];
-  let changed = 0;
+  const counts = { added: 0, removed: 0, status: 0, details: 0 };
+  let stageChanges = 0;
+  const fields = [
+    ["expected", "Expected value"],
+    ["actual", "Observed value"],
+    ["minimum_ms", "Threshold"],
+    ["overlap_ns", "Overlap"],
+    ["detail", "Details"],
+  ];
   for (const stage of new Set([...left.keys(), ...right.keys()])) {
     const l = left.get(stage),
       r = right.get(stage);
-    rows.push(
-      `<tr class="stage"><th scope="row">${wrapName(stage)}</th><td>${esc(l?.status ?? "Missing")}</td><td>${esc(r?.status ?? "Missing")}</td></tr>`,
-    );
+    const stageRows = [];
+    let includeStage = l?.status !== r?.status;
+    if (includeStage) stageChanges++;
     const checks = (s) => new Map(s?.checks.map((c) => [c.name, c]) ?? []);
     const x = checks(l),
       y = checks(r);
     for (const name of new Set([...x.keys(), ...y.keys()])) {
       const before = x.get(name),
-        after = y.get(name),
-        different = before?.status !== after?.status;
-      if (different) changed++;
-      rows.push(
-        `<tr class="${different ? "changed" : ""}"><th scope="row">${wrapName(name)}</th><td>${cell(before)}</td><td>${cell(after)}</td></tr>`,
+        after = y.get(name);
+      const reasons = [];
+      if (!before || !after || before.status !== after.status) {
+        const change = !before ? "added" : !after ? "removed" : "status";
+        counts[change]++;
+        reasons.push(
+          change === "status"
+            ? "Status"
+            : change === "added"
+              ? "Added"
+              : "Removed",
+        );
+      }
+      if (before && after) {
+        for (const [field, label] of fields) {
+          if (before[field] !== after[field]) reasons.push(label);
+        }
+        if (reasons.length && before.status === after.status) counts.details++;
+      }
+      const different = reasons.length > 0;
+      includeStage ||= different;
+      stageRows.push(
+        `<tr class="${different ? "changed" : ""}" ${different ? "" : "data-unchanged"}><th scope="row">${wrapName(name)}${different ? "<small>" + reasons.join(" · ") + "</small>" : ""}</th><td>${cell(before)}</td><td>${cell(after)}</td></tr>`,
       );
     }
+    rows.push(
+      `<tr class="stage" ${includeStage ? "" : "data-unchanged"}><th scope="row">${wrapName(stage)}</th><td>${esc(l?.status ?? "Missing")}</td><td>${esc(r?.status ?? "Missing")}</td></tr>`,
+      ...stageRows,
+    );
   }
+  const summary =
+    [
+      counts.added && `${counts.added} added`,
+      counts.removed && `${counts.removed} removed`,
+      counts.status &&
+        `${counts.status} status ${counts.status === 1 ? "change" : "changes"}`,
+      counts.details &&
+        `${counts.details} ${counts.details === 1 ? "check" : "checks"} with changed details only`,
+    ]
+      .filter(Boolean)
+      .join(" · ") ||
+    (stageChanges ? "Only stage statuses differ" : "No check differences");
   host.innerHTML = `<div class="pair">${select("Baseline", a, b)}${select("Candidate", b, a)}</div>
  <div class="controls"><button class="border" data-swap>Swap</button><button class="border" data-base>Open baseline</button><button class="border" data-candidate>Open candidate</button></div>
- <p>${changed} check ${changed === 1 ? "status difference" : "status differences"} including missing checks</p>
+ <div class="controls check-filter"><label><input type="checkbox" data-changes ${state.changesOnly ? "checked" : ""}> Changed checks only</label>
+ <span role="status">${summary}</span></div>
  <table aria-label="Evaluation comparison"><thead><tr><th>Evidence</th><th>Baseline</th><th>Candidate</th></tr></thead><tbody>
  ${pair("Result", a.status, b.status)}<tr><th scope="row">Definition</th><td>${revision(a.revision)}</td><td>${revision(b.revision)}</td></tr>${pair("Profile", a.profile, b.profile)}${pair("Grader", a.grader, b.grader)}${rows.join("")}</tbody></table>`;
   if (
@@ -372,6 +426,17 @@ function compare(host, runs, state, open, definitions) {
       });
     host.querySelector(".controls").append(settings);
   }
+  const filter = host.querySelector("[data-changes]");
+  const applyFilter = () => {
+    for (const row of host.querySelectorAll("[data-unchanged]"))
+      row.hidden = filter.checked;
+  };
+  filter.onchange = () => {
+    state.changesOnly = filter.checked;
+    applyFilter();
+    save();
+  };
+  applyFilter();
   const [base, candidate] = host.querySelectorAll("select");
   base.onchange = () => open(b.id, runs[base.value].id);
   candidate.onchange = () => open(runs[candidate.value].id, a.id);

@@ -2069,3 +2069,190 @@ for (const invalid of ["missing", "cold12345678", ""]) {
     },
   );
 }
+
+test("changed checks isolate thresholds even for passing pairs and keep the filter on swap", async (t) => {
+  const runs = ["a", "b"].map((id, i) => ({
+    id,
+    name: "trial",
+    revision: id,
+    status: "pass",
+    started_at: "2026-01-01",
+    stages: [
+      {
+        name: "common",
+        status: "pass",
+        checks: [{ name: "ok", status: "pass" }],
+      },
+      {
+        name: "timing",
+        status: "pass",
+        checks: [
+          {
+            name: "duration",
+            minimum_ms: i ? 1000 : 500,
+            overlap_ns: 8600000000,
+            status: "pass",
+          },
+          { name: "same", status: "pass" },
+        ],
+      },
+    ],
+  }));
+  const { q, w, mount, until } = viewer(
+    t,
+    "#view=Evaluations&evaluation=b&baseline=a",
+    (_, path) =>
+      path === "/prototype/evaluations"
+        ? { runs }
+        : { data: [run("kid")], evals: true },
+  );
+  t.after(mount());
+  await until(() => q("[data-changes]"));
+  assert.match(q("tr.changed").textContent, /Threshold/);
+  assert.equal(
+    q(".check-filter [role=status]").textContent,
+    "1 check with changed details only",
+  );
+  q("[data-changes]").click();
+  assert.equal(q("table").querySelectorAll("tr[hidden]").length, 3);
+  assert.match(w.location.hash, /changes=1/);
+  q("[data-swap]").click();
+  await until(() => q("[data-changes]")?.checked);
+  assert.match(
+    q("tr.changed").textContent,
+    /1000 ms required.*500 ms required/s,
+  );
+  q("[data-changes]").click();
+  assert(!q("tr[hidden]"));
+  assert(!w.location.hash.includes("changes="));
+});
+
+function changedChecksView(t, stages, status = ["pass", "fail"]) {
+  const runs = stages.map((items, i) => ({
+    id: i ? "after" : "before",
+    name: "test",
+    revision: "rev" + i,
+    started_at: "2026-01-01",
+    status: status[i],
+    stages: items,
+  }));
+  const v = viewer(
+    t,
+    "#view=Evaluations&evaluation=after&baseline=before&changes=1",
+    (_, path) =>
+      path === "/prototype/evaluations"
+        ? { runs }
+        : { data: [run("kid")], evals: true },
+  );
+  t.after(v.mount());
+  return v;
+}
+test("changed checks distinguish added, removed and failed checks even when both reports fail", async (t) => {
+  const shared = { name: "same", status: "pass" };
+  const stages = [false, true].map((after) => [
+    {
+      name: "workflow",
+      status: "fail",
+      checks: [
+        shared,
+        {
+          name: "workflow_status",
+          status: after ? "fail" : "pass",
+          expected: after ? "failed" : "completed",
+          actual: "completed",
+        },
+        ...(after ? [] : [{ name: "workflow_result", status: "fail" }]),
+      ],
+    },
+    { name: "common", status: "pass", checks: [shared] },
+    ...(after ? [{ name: "extra", status: "pass", checks: [shared] }] : []),
+  ]);
+  const { q, until } = changedChecksView(t, stages, ["fail", "fail"]);
+  await until(() => q("[data-changes]")?.checked);
+  const visible = () =>
+    Array.from(
+      q("table").querySelectorAll("tr:not([hidden])"),
+      (tr) => tr.textContent,
+    ).join(" ");
+  assert.equal(
+    q(".check-filter [role=status]").textContent,
+    "1 added · 1 removed · 1 status change",
+  );
+  assert.doesNotMatch(visible(), /common/);
+  assert.match(visible(), /workflow_resultRemovedfailMissing/);
+  assert.match(visible(), /sameAddedMissingpass/);
+  assert.match(visible(), /Expected failed.*Observed completed/s);
+  q("[data-swap]").click();
+  await until(() => q("[data-changes]")?.checked);
+  assert.match(visible(), /workflow_resultAddedMissingfail/);
+  assert.match(visible(), /sameRemovedpassMissing/);
+  q("[data-changes]").click();
+  assert.match(visible(), /common/);
+});
+test("changed details preserve zero values, escape payloads and count a check once", async (t) => {
+  const { q, until } = changedChecksView(
+    t,
+    [false, true].map((after) => [
+      {
+        name: "test",
+        status: "pass",
+        checks: [
+          {
+            name: "timing",
+            status: "pass",
+            overlap_ns: after ? 0 : 1000,
+            detail: after ? "<img src=x>" : "previous",
+            minimum_ms: after ? 2 : 1,
+          },
+        ],
+      },
+    ]),
+    ["pass", "pass"],
+  );
+  await until(() => q("tr.changed"));
+  assert.equal(
+    q(".check-filter [role=status]").textContent,
+    "1 check with changed details only",
+  );
+  assert.match(q("tr.changed").textContent, /Threshold · Overlap · Details/);
+  assert.match(q("tr.changed").textContent, /0 ms observed/);
+  assert(!q("table img"));
+});
+test("matching checks show a clear empty state while stage-only differences remain visible", async (t) => {
+  const stage = {
+    name: "stage",
+    status: "pass",
+    checks: [{ name: "same", status: "pass" }],
+  };
+  const { q, until } = changedChecksView(t, [
+    [stage],
+    [{ ...stage, status: "fail" }],
+  ]);
+  await until(() => q("[data-changes]"));
+  assert.equal(
+    q(".check-filter [role=status]").textContent,
+    "Only stage statuses differ",
+  );
+  assert(!q(".stage").hidden);
+  assert(q("tr[data-unchanged]").hidden);
+});
+test("identical reports can reveal all checks again without reloading", async (t) => {
+  const stage = {
+    name: "stage",
+    status: "pass",
+    checks: [{ name: "same", status: "pass" }],
+  };
+  const { q, until } = changedChecksView(
+    t,
+    [[stage], [stage]],
+    ["pass", "pass"],
+  );
+  await until(() => q("[data-changes]"));
+  assert.equal(
+    q(".check-filter [role=status]").textContent,
+    "No check differences",
+  );
+  assert(q(".stage").hidden);
+  q("[data-changes]").click();
+  assert(!q("tr[hidden]"));
+});

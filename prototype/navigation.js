@@ -8,6 +8,7 @@ export const styles = `
 .evaluations .verdict.pass{color:#125034}
 .evaluations .verdict.fail{color:#862b20}
 .evaluations table[aria-label="Evaluation comparison"] td+td{border-left:1px solid var(--line);padding-left:8px}.evaluations table[aria-label="Evaluation comparison"] td{padding-right:6px}.evaluations .results [data-outcomes]{margin-top:10px}
+.evaluations .check-filter{font-size:13px;margin:12px 0}.evaluations .check-filter label{display:flex;align-items:center;gap:5px}.evaluations .check-filter [role=status]{margin:0}.evaluations tr[hidden]{display:none}.evaluations tr.changed th small{display:block}
 .evaluations tr.changed{background:#fff6e7}
 .evaluations .check{flex:1;min-width:0}.evaluations .entry button{min-width:0;overflow-wrap:anywhere}.evaluations input{max-width:100%}
 .retained{padding:12px 14px;display:grid;gap:6px;overflow-wrap:anywhere;font-size:12px}

@@ -213,6 +213,9 @@ export function mountApp(
           ...(state.currentRun != null ? { currentRun: state.currentRun } : {}),
           ...(state.evaluation ? { evaluation: state.evaluation } : {}),
           ...(state.baseline ? { baseline: state.baseline } : {}),
+          ...(state.changesOnly && (state.baseline || state.against)
+            ? { changes: "1" }
+            : {}),
           ...(state.query ? { q: state.query } : {}),
         })
       );
@@ -313,6 +316,7 @@ export function mountApp(
                 job,
                 definition,
                 against,
+                changesOnly: !!(baseline || against) && s.changesOnly,
                 baselineRun: pair?.baselineRun,
                 currentRun: pair?.currentRun,
               },

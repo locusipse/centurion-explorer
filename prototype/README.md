@@ -99,3 +99,5 @@ Use **View baseline revision** or **View current revision** to inspect either si
 Under **Graded runs**, each selector lists only reports from its own revision, newest first. **Compare results** opens the chosen run IDs. **Compare settings** returns to the matching definition pair when both revisions are saved and distinct.
 
 Selecting a run records both exact IDs in the link as `baselineRun` and `currentRun`. Refresh keeps the pair. Swapping revisions moves their runs with them, and replacing one revision preserves the other selection. If a linked run is missing or belongs to another revision, choose a replacement before comparing.
+
+**Changed checks only** hides identical checks and unchanged stages in a report comparison. Thresholds, overlap, expected and observed values, and detail messages count as changes even if the verdict stays the same. Added and removed checks are relative to the baseline. Swap reverses that direction. The comparison link preserves the filter with `changes=1`.
