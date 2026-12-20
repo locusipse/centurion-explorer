@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { buildViewer } from "@locusipse/ui-framework/build";
 
 await buildViewer({
@@ -15,6 +15,7 @@ const css = readFileSync(
   new URL("style.css", import.meta.resolve("@locusipse/ui-framework/build")),
   "utf8",
 );
+copyFileSync("../src/style.css", "../dist/style.css");
 const html = readFileSync("../dist/prototype.html", "utf8");
 writeFileSync("../dist/workspace-shell.css", css.slice(css.indexOf("*{")));
 writeFileSync(

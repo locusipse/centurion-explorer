@@ -120,7 +120,7 @@ async function specOffers(view: Awaited<ReturnType<typeof collect>>) {
 const port = Number(process.env.PORT ?? 4317);
 const origin = policyPath ? loadPolicy(policyPath).origin : "http://127.0.0.1:" + port;
 const host = new URL(origin).host;
-const css = readFileSync(new URL("../src/style.css", import.meta.url));
+const css = readFileSync(new URL("./style.css", import.meta.url));
 const playerAssets = new Map([
   ["/workspace-fonts.css", {type:"text/css", bytes:readFileSync(new URL("./workspace-fonts.css",import.meta.url))}],
   ["/workspace-shell.css", {type:"text/css", bytes:readFileSync(new URL("./workspace-shell.css",import.meta.url))}],
