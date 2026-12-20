@@ -140,7 +140,7 @@ test("a missing run stays in the URL, paging pins the requested selection", asyn
   click("data:0");
   click("older");
   await until(() => q('[data-act="newer"]'));
-  assert.match(q(".compare").href, /runs\/a\/flow/);
+  assert.match(q(".views a").href, /runs\/a\/logs$/);
   assert.equal(q("#runs .run").dataset.act, "data:0");
   click("data:0");
   assert.match(w.location.hash, /ref=b/);

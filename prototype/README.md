@@ -1,10 +1,8 @@
-# Explorer D3 prototype
+# Explorer workspace
 
-See the [workflow parity review and acceptance checks](PARITY.md) for coverage and remaining standard viewer links.
+See the [workflow acceptance checks](PARITY.md). From the repository root, run `npm ci && npm run build`. The root build includes the workspace. Install the test dependencies with `npm --prefix prototype ci` before running `npm --prefix prototype test`.
 
-From the repository root, run `npm ci && npm run build`, then `npm --prefix prototype ci && npm --prefix prototype run build`. The second build writes separate assets in dist. The standard viewer remains available.
-
-Start the local server with `EXPLORER_PROTOTYPE=1 EXPLORER_SOCKET=/path/to/centurion.db.sock PORT=48188 node dist/server.js`. Open [the prototype](http://127.0.0.1:48188/prototype) or [run history](http://127.0.0.1:48188/runs). Use a trusted local daemon. The prototype pages through root and child runs in groups of 50. It can show captured prompts where full capture is enabled. Hosted mode excludes these routes.
+Start the server with `EXPLORER_SOCKET=/path/to/centurion.db.sock PORT=48188 node dist/server.js`. Open [Explorer](http://127.0.0.1:48188/) or [run history](http://127.0.0.1:48188/runs). Captured prompts may contain sensitive data. Hosted access requires the authenticated gateway.
 
 The vendor archive pins [ui-framework](https://github.com/locusipse/ui-framework). For a shared page, load the browser bundle without the standalone attribute and call `ExplorerViewer.mountApp(host, {baseURL: "/explorer/"})`. Route the prefix to the local backend. The returned function unmounts the viewer.
 
@@ -12,9 +10,9 @@ The vendor archive pins [ui-framework](https://github.com/locusipse/ui-framework
 
 Use the run history search to narrow the current page by workflow, version, ID or parent ID. Use Open ID to look up a run outside the results. Status and paging use the daemon. Cmd/Ctrl K searches loaded runs and stages. When a fan-out spans pages, Find children searches history by parent ID. Follow Parent to return to the originating fan-out.
 
-Copy link includes the run ID, view, stage ID, inspector tab and selected event sequence. For example, `/prototype#ref=RUN_ID&event=8` opens the eighth event. Explicit links take precedence over the last visit. The standalone viewer saves UI state including the search query in the current browser tab. Embedded instances use independent in-memory history.
+Copy link includes the run ID, view, stage ID, inspector tab and selected event sequence. For example, `/#ref=RUN_ID&event=8` opens the eighth event. Explicit links take precedence over the last visit. The standalone viewer saves UI state including the search query in the current browser tab. Embedded instances use independent in-memory history.
 
-Summary, Graph, Timeline, Lua, Compare and Workspace use the prototype. The external links open existing Explorer pages, including logs, artifacts and workspace files. Run `npm --prefix prototype test` from the repository root to rebuild assets and exercise navigation.
+Summary, Graph, Timeline, Lua, Compare and Workspace use the workspace. The external links open existing Explorer pages, including logs, artifacts and workspace files. Run `npm --prefix prototype test` from the repository root to rebuild assets and exercise navigation.
 
 ## Activity inspector
 
@@ -22,7 +20,7 @@ Select an activity for its duration, latest event, captured calls and failure de
 
 The default selection prefers the last attempt with calls and its last agent call, then the last call. Use the selectors to switch records. Input and Output offer a readable projection where available and the complete captured JSON. Open a call failure from Details. Copy uses the displayed representation. Permalinks include attempt and call IDs and the chosen format.
 
-The prototype-only activity endpoint reads call records on demand. It sends payload fields only for full capture. Retention, recording limits and metadata-only capture are reported separately. A terminal activity with no matching records shows the available events. Use activity logs for process streams, artifacts and recording playback.
+The activity endpoint reads call records on demand. It sends payload fields only for full capture. Retention, recording limits and metadata-only capture are reported separately. A terminal activity with no matching records shows the available events. Use activity logs for process streams, artifacts and recording playback.
 
 ## Timeline and live updates
 
@@ -66,9 +64,9 @@ Open `#ref=<run>&view=Evidence` to review recorded calls, filter by activity and
 
 ### Workflows
 
-Open `#view=Workflows` to browse the installed versions visible to the daemon scope. Search filters names across the catalog and saves the query in the link. Refresh reloads the catalog. Open **Source & contract** for the installed entry script, Lua modules, JSON input contract and metadata. A run’s Summary opens its own version. The shared reader supports syntax highlighting, plain text, copy and expansion. Run history opens in the standard viewer.
+Open `#view=Workflows` to browse the installed versions visible to the daemon scope. Search filters names across the catalog and saves the query in the link. Refresh reloads the catalog. Open **Source & contract** for the installed entry script, Lua modules, JSON input contract and metadata. A run’s Summary opens its own version. The shared reader supports syntax highlighting, plain text, copy and expansion. Run history opens in the workspace.
 
-**Compare versions** shows changes to the entry script, contract and modules. Pick a base and comparison version, swap them, or open a file on either available side. Side by side and Unified share the standard viewer’s comparison limits and contract key ordering. Copy link includes the workflow name, version, selected file, comparison and search query. Source text stays out of the URL.
+**Compare versions** shows changes to the entry script, contract and modules. Pick a base and comparison version, swap them, or open a file on either available side. Side by side and Unified share the workspace’s comparison limits and contract key ordering. Copy link includes the workflow name, version, selected file, comparison and search query. Source text stays out of the URL.
 
 ### Decisions
 

@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "scripts": {
     "test": "npm run build && node --test test/*.test.mjs",
-    "build": "tsc && esbuild src/flow-view.tsx --bundle --minify --format=esm --outfile=dist/flow-ui.js && esbuild src/history.ts --bundle --minify --format=esm --outfile=dist/history-ui.js",
+    "build": "tsc && esbuild src/history.ts --bundle --minify --format=esm --outfile=dist/history-ui.js && npm --prefix prototype run build",
     "start": "node dist/server.js",
     "test:browser": "npm run build && node --test test/acceptance/*.test.mjs",
     "test:output": "npm run build && node --test test/output/*.test.mjs",
@@ -25,7 +25,6 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@xyflow/react": "^12.12.1",
     "asciinema-player": "3.19.0",
     "diff": "^9.0.0",
     "highlight.js": "^11.12.0",
@@ -35,6 +34,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@locusipse/ui-framework": "file:prototype/vendor/locusipse-ui-framework-0.3.0.tgz",
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

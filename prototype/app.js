@@ -212,7 +212,9 @@ export function mountApp(
     },
   });
   apply(navigation.value);
-  pending = navigation.initial;
+  pending =
+    navigation.initial ||
+    (standalone && location.pathname === "/" ? "#view=Overview" : "");
   function hash(state) {
     if (state.view === "Evaluations")
       return (
@@ -502,9 +504,6 @@ export function mountApp(
       space +
       (g || ["Workflows", "Evaluations"].includes(s.view)
         ? tool("permalink", "Copy", "Copy link")
-        : "") +
-      (g
-        ? `<a class="compare" target="_blank" rel="noopener" href="${esc(api + runPath() + "/flow")}">Current UI ${icon("ExternalLink", 14)}</a>`
         : "") +
       `<button class="search" data-act="search" aria-label="Search workspace">${icon("Search")}<span>Search</span><kbd>⌘ K</kbd></button>` +
       (g && !wideView()
@@ -1303,7 +1302,8 @@ export function mountApp(
     if (a === "bigdoc")
       return bigread(doc.name, doc.value, doc.type, doc.initial, doc.views);
     if (a === "copydoc") return copy(doc.display);
-    if (a === "permalink") return copy(api + "prototype" + hash(s));
+    if (a === "permalink")
+      return copy(api + (standalone ? "" : "prototype") + hash(s));
     if (a === "lookup" && query.trim()) {
       if (compact) navHide = true;
       return openRef(query.trim());
@@ -1804,8 +1804,15 @@ export function mountApp(
     workspace.destroy();
   };
 }
-if (document.currentScript?.hasAttribute("data-standalone"))
+if (document.currentScript?.hasAttribute("data-standalone")) {
+  const graph = /^\/runs\/([^/]+)\/flow$/.exec(location.pathname);
+  if (graph) {
+    const params = paramsOf(location.hash);
+    params.set("ref", decodeURIComponent(graph[1]));
+    history.replaceState(null, "", "/#" + params);
+  }
   mountApp(document.getElementById("host"), {
     standalone: true,
     links: JSON.parse(document.currentScript.dataset.links || "[]"),
   });
+}

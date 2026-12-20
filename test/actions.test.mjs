@@ -684,7 +684,7 @@ test("the review page names its button instead of asking to confirm", { timeout:
 });
 
 test("prototype reviews are inert, require the gate's grant and recheck permissions before sending", async (t) => {
-  const web = await start({ ...on, EXPLORER_PROTOTYPE: "1" }, { actors: [owner(["begin", "steer"])] });
+  const web = await start(on, { actors: [owner(["begin", "steer"])] });
   t.after(web.close);
   const path = "/runs/kid/actions";
   const headers = { "X-Explorer-Decision": "review" };
@@ -714,7 +714,7 @@ test("prototype reviews are inert, require the gate's grant and recheck permissi
 test("prototype spec offers, pinned quotes and latest-only confirmation respect current grants", async (t) => {
   const history = specHistory();
   history.conductors[0].versions.push(specVersion(3, v2, blob2));
-  const web = await start({ ...on, EXPLORER_PROTOTYPE: "1" }, { actors: [owner(["comment", "ready"])] }, [], history);
+  const web = await start(on, { actors: [owner(["comment", "ready"])] }, [], history);
   t.after(web.close);
   const data = await (await fetch(web.origin + "/prototype/workspace?run=kid")).json();
   assert.deepEqual(data.offers.sort(), ["comment", "ready"]);
@@ -749,7 +749,7 @@ job = {"state":"finished","evidence_path":"private","run_ids":{"ordered":"first"
        "report":{"status":"incomplete","stages":{"explorer":{"checks":{"walkthrough":{"status":"pass","sha256":"b"*64}}}}}}
 print(json.dumps({"runs":[{"id":"result","started_at":"2026-01-01","definition":{"id":"spec","revision":"rev","expected_result":"private"},"report":{"status":"fail","grader_version":1,"stages":{"test":{"status":"fail","checks":{"workflow_status":check}}}}}],"live_jobs":[job,dict(job,state="running"),dict(job,run_ids={})]}))
 `);
-  const web = await start({ EXPLORER_PROTOTYPE: "1", EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
+  const web = await start({ EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
   t.after(web.close);
   const path = "/prototype/evaluations";
   const data = await (await fetch(web.origin + path)).json();
@@ -775,7 +775,7 @@ else:
     assert request == {"op":"run","revision":"saved"}
 print(json.dumps({"id":request["op"]}))
 `);
-  const web = await start({ EXPLORER_PROTOTYPE: "1", EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
+  const web = await start({ EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
   t.after(web.close);
   const headers = { "X-Explorer-Evaluation": "launch" };
   const saved = { op: "run", revision: "saved" };
@@ -804,7 +804,7 @@ else:
     assert request == {"op":"save","definition":definition}
     print(json.dumps(saved))
 `);
-  const web = await start({ EXPLORER_PROTOTYPE: "1", EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
+  const web = await start({ EXPLORER_EVAL_WORKBENCH: dir, EXPLORER_EVAL_STORE: dir });
   t.after(web.close);
   const headers = { "X-Explorer-Evaluation": "save" };
   const id = "a".repeat(64);

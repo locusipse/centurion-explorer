@@ -8,8 +8,7 @@ import { query } from "../dist/engine.js";
 test(
   "D3 preserves a linked event through a daemon outage and completion",
   { timeout: 90000 },
-  async (t) => {
-    enablePrototype(t);
+  async () => {
     await withExplorer(
       async ({ dir, cli, page, origin, socket, stopDaemon, startDaemon }) => {
         const script = join(dir, "review.lua");
@@ -48,6 +47,19 @@ test(
             ["event:1"],
           );
         };
+        await page.goto(origin);
+        await page.waitForFunction(() =>
+          document.querySelector("#host")?.shadowRoot?.querySelector(".review"),
+        );
+        assert.equal(
+          await page.evaluate(
+            () =>
+              document
+                .querySelector("#host")
+                .shadowRoot.querySelector(".review a").pathname,
+          ),
+          "/runs",
+        );
         await page.goto(origin + "/prototype#ref=" + id + "&event=1");
         await waitForText("#head", "Waiting user");
         await waitForText("#content .event.exact", "");
@@ -70,15 +82,6 @@ test(
     );
   },
 );
-
-function enablePrototype(t) {
-  const previous = process.env.EXPLORER_PROTOTYPE;
-  process.env.EXPLORER_PROTOTYPE = "1";
-  t.after(() => {
-    if (previous === undefined) delete process.env.EXPLORER_PROTOTYPE;
-    else process.env.EXPLORER_PROTOTYPE = previous;
-  });
-}
 
 async function prepareBranch({ dir, cli }) {
   const bundle = join(dir, "branch");
@@ -115,8 +118,7 @@ async function prepareBranch({ dir, cli }) {
 test(
   "D3 opens both siblings of a mixed fan-out and returns to the selected group",
   { timeout: 90000 },
-  async (t) => {
-    enablePrototype(t);
+  async () => {
     await withExplorer(async ({ dir, cli, page, origin, socket }) => {
       const script = join(dir, "fan.lua");
       await writeFile(
@@ -139,7 +141,7 @@ test(
         "--engine-version",
         "lua-5.5-v7",
       );
-      await page.goto(origin + "/prototype#ref=" + id);
+      await page.goto(origin + "/#ref=" + id);
       const waitFor = (selector) =>
         page.waitForFunction(
           (selector) =>

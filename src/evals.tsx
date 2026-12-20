@@ -330,7 +330,7 @@ export async function serveEvals(
     const prototype = intent !== undefined;
     const allowed = intent === "save" ? op === "save" :
       intent === "launch" && (op === "run" || op === "live_start" || op === "live_regrade");
-    if (prototype && (process.env.EXPLORER_PROTOTYPE !== "1" || !allowed)) {
+    if (prototype && !allowed) {
       res.writeHead(404).end();
       return;
     }

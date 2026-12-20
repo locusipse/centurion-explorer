@@ -1,6 +1,6 @@
 import { query, type Detail } from "./engine.js";
 import { readGates, treeRuns } from "./gates-data.js";
-import { gateDecisions, gateGrant, joinGates } from "./gates.js";
+import { gateCommands, gateDecisions, gateGrant, joinGates } from "./gates.js";
 import type { Source } from "./hosted.js";
 
 export async function decisions(
@@ -66,6 +66,7 @@ export async function decisions(
     open: open.map(({ gate, interaction }) => ({
       gate,
       interaction: interaction && question(interaction),
+      commands: interaction && gateCommands(interaction.id, run.root_run_id),
       decisions:
         interaction && grants.has(gateGrant(gate)) ? gateDecisions(gate) : [],
       steer: !!interaction && grants.has("steer"),

@@ -96,7 +96,25 @@ function refreshOverview() {
         (d) => d.open,
       );
       fresh.querySelectorAll("details").forEach((d, i) => (d.open = opened[i]));
+      // Avoid disrupting edits during stream replay. Never transfer a draft
+      // to another interaction or recreate a control that lost its grant.
+      if (previous.isEqualNode(fresh)) return;
+      let focus: HTMLTextAreaElement | undefined;
+      for (const field of previous.querySelectorAll<HTMLTextAreaElement>(".gate textarea")) {
+        const id = field.closest<HTMLElement>(".gate")?.dataset.interaction;
+        if (!id) continue;
+        const next = fresh.querySelector<HTMLTextAreaElement>(
+          `.gate[data-interaction="${CSS.escape(id)}"] textarea[name="${CSS.escape(field.name)}"]`,
+        );
+        if (!next) continue;
+        next.value = field.value;
+        if (field === document.activeElement) {
+          next.setSelectionRange(field.selectionStart, field.selectionEnd, field.selectionDirection);
+          focus = next;
+        }
+      }
       previous.replaceWith(fresh);
+      focus?.focus({ preventScroll: true });
     } catch {
       /* The stream reports reconnect status. */
     } finally {

@@ -1,6 +1,6 @@
-# Explorer prototype parity review
+# Explorer workflow coverage
 
-The local D3 prototype covers the 19 workflows from the original Explorer review. Some workflows still open the standard viewer for specialist tools. Keep the standard routes available alongside `/prototype`. The prototype requires `EXPLORER_PROTOTYPE=1` and is excluded from hosted mode.
+The D3 workspace covers 19 workflows. Specialist tools share its navigation. Existing `/prototype` links still work. Hosted requests use the signed gateway scope. Operator actions and evaluation launches require local configuration.
 
 ## Run investigation
 
@@ -17,9 +17,9 @@ The local D3 prototype covers the 19 workflows from the original Explorer review
 | Inspect installed Lua | Lua or Workflows → Source & contract | Read versioned source and modules alongside the input contract. |
 | Navigate the graph | Graph toolbar and stage list | Fit, zoom and select stages. The outline stays available when cards are outside the viewport. |
 | Understand execution order | Timeline or Stage walkthrough | Timeline uses recorded events. The walkthrough steps at a fixed interval. Use recording playback for captured media. |
-| Start from the dashboard | Overview | Counts span discovery pages. Follow a failure into its event. |
+| Open Explorer | Overview | Counts span discovery pages. Follow a failure into its event. |
 | Compare executions | Compare | Choose a baseline across pages. Unavailable explicit baselines stay unavailable. |
-| Investigate files and changes | Workspace | Inspect files, snapshots, changes and spec revisions. Full workspace opens the standard viewer. |
+| Investigate files and changes | Workspace | Inspect files, snapshots, changes and spec revisions. Full workspace opens the workspace. |
 | Follow retained documents | Inspector → Documents | Check the retained bytes and follow the producing stage where recorded. |
 | Review process evidence | Evidence | Scope to an activity and call. Logs, output following, recording playback, artifact downloads and terminal sessions use existing endpoints. |
 | Manage bundles and versions | Workflows | Compare installed versions, contracts and modules. Full catalog and version run history open standard pages. |
@@ -42,4 +42,4 @@ CENTURION_WORKFLOW=/path/to/centurion-workflow FIREFOX_BIN=/path/to/firefox npm 
 
 The server suite checks routing, data and permissions. The prototype suite exercises the built bundle with fixtures, including paging, payload omissions, stale responses, comparison edge cases and browser history. The two prototype Firefox scenarios use disposable daemon databases and the v7 workflow engine. One follows a waiting run through disconnect, restart, completion and reload. The other opens both children of a mixed parallel group and returns to the selected group after each visit. Neither requires a paid evaluation.
 
-Run the [standard viewer acceptance suite](../docs/guides/browser-acceptance-test.md) separately. Its results cover the existing routes. For visual review, check desktop, tablet and 320-pixel layouts with real reports. Include a missing check, swap, settings, reload, keyboard search and a run waiting for input. Browser viewport checks do not establish physical device or assistive technology compatibility.
+Run the [browser acceptance suite](../docs/guides/browser-acceptance-test.md) separately. Its results cover the existing routes. For visual review, check desktop, tablet and 320-pixel layouts with real reports. Include a missing check, swap, settings, reload, keyboard search and a run waiting for input. Browser viewport checks do not establish physical device or assistive technology compatibility.

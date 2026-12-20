@@ -35,14 +35,8 @@ test(
         await cli("bundle", "install", join(dir, "release-review-2"));
         await startDaemon();
         await page.goto(origin);
-        assert.equal(
-          await page.$eval(
-            'nav[aria-label="Main navigation"] [aria-current]',
-            (e) => e.textContent,
-          ),
-          "Dashboard",
-        );
-        assert.equal(await page.$$eval("tbody tr", (r) => r.length), 4);
+        await page.waitForSelector("#host >>> .review .entry");
+        assert.equal(await page.$eval("#host >>> .strip strong", el=>el.textContent), "4");
         const snap = async (name) => {
           if (process.env.EXPLORER_SCREENSHOT_DIR) {
             await mkdir(process.env.EXPLORER_SCREENSHOT_DIR, {
@@ -56,7 +50,9 @@ test(
         const click = async (selector) =>
           Promise.all([page.waitForNavigation(), page.click(selector)]);
         await snap("dashboard");
-        await click('.sidebar a[href="/runs"]');
+        await page.goto(await page.$eval("#host >>> .review a",el=>el.href));
+        await page.waitForSelector("#tools >>> #bar");
+        assert.equal(await page.$$eval("tbody tr", (r) => r.length), 4);
         await page.select("select[name=status]", "completed");
         await click("form:has(select) button");
         assert.equal(await page.$$eval("tbody tr", (r) => r.length), 3);

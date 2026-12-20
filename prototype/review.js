@@ -65,7 +65,7 @@ export function overview(sets, filter, page, destination, index) {
     return `<div class=entry><button class=openrun data-act="data:${d.idx}"><b>${describe(d)}</b><small>${meta(d)}${d.parent ? " · Child" : ""}</small></button>${pill(d.status)}${fault ? btn("fault:" + d.idx, "Inspect #" + fault.seq, "", "border") : ""}${d.status === "Failed" && !d.unavailable ? btn("compareRun:" + d.idx, "Compare", "", "border") : ""}</div>`;
   }
   return `<section class=review><div class=strip><div class=tile>All runs<strong>${all.length}</strong></div>${Array.from(counts, ([status, count]) => `<button class=tile data-act="filterby:${esc(status)}">${pill(status)}<strong>${count}</strong></button>`).join("")}</div>
-<p>Includes ${all.filter((d) => d.parent).length} child runs · ${destination("", "Full dashboard")}</p>
+<p>Includes ${all.filter((d) => d.parent).length} child runs · ${destination("runs", "Run history")}</p>
 <h2>Failures and active runs</h2><p>Page ${page} · ${esc(filter)}</p>${attention.map(entry).join("") || "<p>None on this page.</p>"}
 <h2>Recent runs on this page</h2>${runs.slice(0, 10).map(entry).join("") || "<p>No runs found.</p>"}</section>`;
 }

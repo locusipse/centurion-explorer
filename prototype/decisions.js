@@ -6,7 +6,7 @@ export function decisionsView(panel, api, run, open, destination, signal) {
     run.events.filter((e) => e.interaction).map((e) => [e.interaction, e]),
   );
   const date = (ms) => new Date(ms).toLocaleString();
-  function card(gate, item) {
+  function card(gate, item, commands) {
     const event = requests.get(item?.id),
       settled = gate?.settlement;
     return `<section class="tile"><header><strong>${gate ? "Gate · " + esc(gate.name) : esc(item.type)}</strong>${space}<small>${settled ? esc(settled.decision) : item ? "Pending" : "Waiting for request"}</small></header>
@@ -15,6 +15,7 @@ export function decisionsView(panel, api, run, open, destination, signal) {
    ${item?.expires_at ? `<small>Expires ${esc(item.expires_at)}</small>` : ""}
    ${item && gate ? `<small>Recorded answers · ${gate.answers.map(esc).join(" · ")}</small>` : ""}
    ${settled ? `<small>Decided ${date(settled.settled_at_ms)}${settled.by ? " · " + esc(settled.by) : ""}</small>${settled.reason ? `<div class="prompt">${esc(settled.reason)}</div>` : ""}` : ""}
+   ${commands?.length ? `<details class="gate-commands"><summary>Terminal commands</summary>${commands.map((c) => `<p>${esc(c.label)}</p><pre><code>${esc(c.command)}</code></pre>`).join("")}</details>` : ""}
    ${gate && item ? '<div class="gate-controls"></div>' : ""}
    ${event ? `<div class="actions"><button class="border" data-request="${event.seq}">Request event #${event.seq}</button></div>` : ""}</section>`;
   }
@@ -31,7 +32,7 @@ export function decisionsView(panel, api, run, open, destination, signal) {
       waiting = gates.filter((v) => !v.interaction);
     panel.innerHTML = `<div class="controls"><button class="border" data-refresh>Refresh</button>${space}${destination("runs/" + encodeURIComponent(run.ref), "Full run details")}</div>
    <h2>Pending requests · ${pending.length + ready.length}</h2>
-   ${ready.map((v) => card(v.gate, v.interaction)).join("")}${pending.map((item) => card(null, item)).join("")}
+   ${ready.map((v) => card(v.gate, v.interaction, v.commands)).join("")}${pending.map((item) => card(null, item)).join("")}
    ${!pending.length && !ready.length ? "<p>No pending requests for this run.</p>" : ""}
    ${waiting.length ? "<h2>Open gates without a pending request</h2>" + waiting.map((v) => card(v.gate)).join("") : ""}
    ${store === "ok" ? "<h2>Recorded decisions · " + settled.length + "</h2>" + settled.map((g) => card(g)).join("") : `<p role="status">${store === "unconfigured" ? "Connect the Centurion store to see gate history." : "Gate history unavailable. Refresh to try again."}</p>`}

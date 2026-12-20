@@ -30,6 +30,18 @@ test(
     await withExplorer(
       async ({ dir, cli, page, origin, socket, store }) => {
         const { steer, parent } = JSON.parse(await readFile(join(dir, "started.json"), "utf8"));
+        const follow = async (selector) => {
+          const button = await page.waitForSelector(selector, {visible:true});
+          await button.evaluate(async el => {
+            await document.fonts.ready;
+            el.scrollIntoView({block:"center"});
+          });
+          try {
+            await Promise.all([page.waitForNavigation({waitUntil:"domcontentloaded"}), button.click()]);
+          } catch (cause) {
+            throw new Error("Navigation failed after " + selector + " at " + page.url(), {cause});
+          }
+        };
         const text = (selector) => page.$eval(selector, (el) => el.innerText);
         // The service's readiness check started centuriond; read through it once it answers.
         let pending;
@@ -63,27 +75,24 @@ test(
         assert.deepEqual(await page.$$eval(".gate form", (els) => els.map((el) => el.className)), ["gate-answer", "gate-steer"]);
         assert.deepEqual(await page.$$eval(".gate-answer button", (els) => els.map((el) => el.value)), ["approve", "reject"]);
 
-        // The same gate, and its forms, in the workflow graph's stage panel.
-        await Promise.all([page.waitForNavigation(), page.click('a[href$="/flow"]')]);
-        await page.waitForSelector(".stage-button .pulsing");
-        await (await page.$(".stage-button:has(.pulsing)")).click();
-        await page.waitForSelector(".stage-inspector .gate form.gate-answer");
-        assert.match(await text(".stage-inspector .gate h2"), /^Gate one$/);
-        assert.deepEqual(
-          await page.$$eval(".stage-inspector .gate-commands code", (els) => els.map((el) => el.textContent)),
-          commands,
-        );
-        assert.ok(await page.$(".stage-inspector .gate form.gate-steer"));
+        // The redesigned graph links to the same gate with the same grants.
+        await follow('a[href$="/flow"]');
+        await (await page.waitForSelector('#host >>> [data-act="view:Decisions"]')).click();
+        await page.waitForSelector("#host >>> .gate-controls [data-choice]");
+        assert.match(await text("#host >>> .decisions"), /Gate · one/);
+        assert.deepEqual(await page.$$eval("#host >>> .gate-commands code", nodes=>nodes.map(n=>n.textContent)), commands);
+        assert.deepEqual(await page.$$eval("#host >>> .gate-controls [data-choice]", nodes=>nodes.map(n=>n.dataset.choice)), ["approve","reject","steer"]);
 
         // Steer: the form opens the review page, which names the root run and the note; confirming sends it as Explorer's actor.
         await page.goto(origin + "/runs/" + steer);
         await page.waitForSelector(".gate-steer textarea");
         await page.type(".gate-steer textarea", "look at <b>the tests</b>");
-        await Promise.all([page.waitForNavigation(), page.click(".gate-steer button")]);
+        assert.equal(await page.$eval(".gate-steer textarea", el => el.value), "look at <b>the tests</b>");
+        await follow(".gate-steer button");
         assert.match(await text("h1"), /^Steer a run$/);
         assert.match(await text(".action-facts"), new RegExp("Root run\\s+" + steer + "\\s+Note\\s+look at <b>the tests</b>"));
         assert.deepEqual(await actions(), [], "the review page sent nothing");
-        await Promise.all([page.waitForNavigation(), page.click('form[method="post"] button')]);
+        await follow('form[method="post"] button');
         assert.match(await text("h1"), /^Sent$/);
         const steered = JSON.parse(await text("pre code"));
         assert.equal(steered.actor.name, "owner");
@@ -92,11 +101,11 @@ test(
         // Answer: the approve button opens the review page naming the gate, the interaction, the run and the decision.
         await page.goto(origin + "/runs/" + steer);
         await page.waitForSelector(".gate-answer button");
-        await Promise.all([page.waitForNavigation(), page.click('.gate-answer button[value="approve"]')]);
+        await follow('.gate-answer button[value="approve"]');
         assert.match(await text("h1"), /^Answer a gate$/);
         assert.match(await text(".action-facts"),
           new RegExp("Gate\\s+one\\s+Interaction\\s+" + interaction + "\\s+Run\\s+" + steer + "\\s+Decision\\s+approve"));
-        await Promise.all([page.waitForNavigation(), page.click('form[method="post"] button')]);
+        await follow('form[method="post"] button');
         assert.match(await text("h1"), /^Sent$/);
 
         // The store names the actor and the grant of each action, its principal and Explorer's request key, and that it reached

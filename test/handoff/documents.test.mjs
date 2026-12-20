@@ -27,49 +27,47 @@ test("the saved reviewer opens both original documents and navigates to the prod
   });
   try {
     const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
     await page.goto(
       new URL("/runs/" + run_id + "/flow", process.env.EXPLORER_ORIGIN).href,
     );
-    await page.waitForSelector(".flow-caption strong");
-    await page.waitForFunction(
-      () =>
-        document.querySelector(".flow-caption strong")?.textContent ===
-        "Finished",
-    );
-    await page.$$eval(".stage-button", (buttons) =>
-      buttons
-        .find((b) => b.querySelector("strong")?.textContent === "Reviewer")
-        .click(),
-    );
-    await page.waitForSelector(".stage-document button");
-    for (const doc of docs) {
-      const content = await page.$$eval(
-        ".stage-document",
-        (cards, name) =>
-          cards
-            .find((d) => d.querySelector("summary").textContent === name)
-            ?.querySelector("pre")?.textContent,
+    const wait = (selector) => page.waitForSelector("#host >>> " + selector);
+    await (await wait('#outline button[title="Reviewer"]')).click();
+    await (await wait('[data-act="tab:Documents"]')).click();
+    for (const [i, doc] of docs.entries()) {
+      await (await wait(".retained select")).select("inputs-" + i);
+      await page.waitForFunction(
+        (name) =>
+          document
+            .querySelector("#host")
+            .shadowRoot.querySelector(".retained select")
+            ?.selectedOptions[0]?.textContent.includes(name),
+        {},
         doc.name,
       );
-      assert.equal(content, doc.text);
+      await (await wait('.retained-reader [data-act="format:Text"]')).click();
+      assert.equal(
+        await page.$eval(
+          "#host >>> .retained-reader article",
+          (el) => el.textContent,
+        ),
+        doc.text,
+      );
     }
-    await page.$$eval(".stage-document button", (buttons) =>
-      buttons.find((b) => b.textContent.includes("Planner")).click(),
-    );
+    await (await wait(".producer button")).click();
     await page.waitForFunction(
-      () =>
-        document.querySelector(".stage-inspector h2")?.textContent ===
-        "Planner",
-    );
-    await page.waitForFunction(() =>
-      [...document.querySelectorAll(".stage-document pre")].some((p) =>
-        p.textContent.includes('"tasks"'),
-      ),
-    );
-    assert.ok(
-      (await page.$eval(".stage-inspector", (el) => el.textContent)).includes(
-        docs[1].source.attempt_id,
-      ),
+      (id) => {
+        const root = document.querySelector("#host").shadowRoot;
+        return (
+          root.querySelector("#inspect h2")?.textContent === "Planner" &&
+          root
+            .querySelector(".retained-reader article")
+            ?.textContent.includes('"tasks"') &&
+          root.querySelector(".retained")?.textContent.includes(id)
+        );
+      },
+      {},
+      docs[1].source.attempt_id,
     );
   } finally {
     await browser.close();

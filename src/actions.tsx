@@ -447,7 +447,7 @@ export async function serveActions(req: IncomingMessage, res: ServerResponse, ur
     // It can only return a review. Confirmation uses the regular nonce and mutation path.
     const phase = req.headers["x-explorer-decision"];
     if (phase !== undefined) {
-      if (process.env.EXPLORER_PROTOTYPE !== "1" || !offered.has(input.get("action") ?? ""))
+      if (!offered.has(input.get("action") ?? ""))
         throw new Refusal(404, "Unknown action.");
       if (phase === "review") {
         const { action, facts, fields, label, comments } = await plan(source, run, input, ["action"], false, true);

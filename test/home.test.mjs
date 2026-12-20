@@ -153,7 +153,7 @@ async function serve(env, socket) {
       await new Promise((r) => setTimeout(r, 50));
     }
   }
-  const response = await fetch(origin + "/");
+  const response = await fetch(origin + "/runs");
   await response.text();
   return {
     daemon, origin, status: response.status,
@@ -222,6 +222,31 @@ test("the service fails at start when config.toml cannot be read", async () => {
       await web.close();
     }
   } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the workspace owns home and graph links while run queries and specialist pages remain available", async () => {
+  const dir = await home();
+  const socket = join(dir, "viewer.sock");
+  const web = await serve({ EXPLORER_SOCKET: socket }, socket);
+  try {
+    const root = await fetch(web.origin);
+    assert.equal(root.status, 200);
+    assert.match(root.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+    const html = await root.text();
+    assert.match(html, /data-standalone/);
+    assert.equal(await (await fetch(web.origin + "/prototype")).text(), html);
+    const history = await (await fetch(web.origin + "/runs")).text();
+    assert.match(history, /workspace-shell.css/);
+    assert.match(history, /href="\/#view=Overview"/);
+    const run = await fetch(web.origin + "/?id=example", { redirect: "manual" });
+    assert.equal(run.headers.get("location"), "/runs/example");
+    for (const path of ["/classic", "/flow-ui.js", "/flow-ui.css"]) {
+      assert.equal((await fetch(web.origin + path)).status, 404);
+    }
+  } finally {
+    await web.close();
     await rm(dir, { recursive: true, force: true });
   }
 });

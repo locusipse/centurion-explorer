@@ -57,7 +57,7 @@ async function service(env) {
   const lines = createInterface({ input: web.stdout });
   try {
     const [line] = await once(lines, "line", { signal: AbortSignal.timeout(10000) });
-    assert.equal(line, "Centurion Explorer at " + origin + "/runs");
+    assert.equal(line, "Centurion Explorer at " + origin + "/");
   } catch (error) {
     web.kill();
     throw error;
