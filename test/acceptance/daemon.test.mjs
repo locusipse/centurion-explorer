@@ -9,7 +9,7 @@ import { withExplorer } from "./explorer.mjs";
 
 const execute = promisify(execFile);
 
-test("active history browsing holds centuriond, idle tabs release it and input reconnects", { timeout: 120000 }, async () => {
+test("active history browsing holds centuriond, idle tabs release it and input reconnects", { timeout: 150000 }, async () => {
   const centuriond = process.env.CENTURIOND_BIN;
   const centurion = process.env.CENTURION_BIN;
   assert.ok(centuriond && centurion, "Set CENTURIOND_BIN to centuriond and CENTURION_BIN to the centurion CLI of the same build");
@@ -25,7 +25,7 @@ test("active history browsing holds centuriond, idle tabs release it and input r
       };
       // The service's readiness check was the first request: it started the daemon, which logs beside the database. The
       // browser takes longer to launch than the cooldown, so that daemon may have retired; the page starts it again.
-      assert.match(await readFile(db + ".serve.log", "utf8"), /serving .*retiring after 3500ms idle/);
+      assert.match(await readFile(db + ".serve.log", "utf8"), /serving .*retiring after 6000ms idle/);
       await page.goto(origin + "/runs/" + run + "/flow");
       const connection = (label) => page.waitForFunction(
         (expected) => document.querySelector("#host")?.shadowRoot?.querySelector(".connection")?.textContent.includes(expected),
@@ -36,8 +36,8 @@ test("active history browsing holds centuriond, idle tabs release it and input r
       const started = await status();
       assert.equal(started.served, true);
       assert.equal(started.daemon.mode, "on_demand");
-      assert.equal(started.daemon.idle_exit_ms, 3500);
-      for (let i = 0; i < 4; i++) {
+      assert.equal(started.daemon.idle_exit_ms, 6000);
+      for (let i = 0; i < 6; i++) {
         await sleep(1500);
         await page.keyboard.press("ArrowDown");
       }
@@ -62,7 +62,7 @@ test("active history browsing holds centuriond, idle tabs release it and input r
       // same process through snapshot reads, then cease without closing the tab.
       await page.goto(origin + "/runs/" + completed + "/flow");
       await connection("Live");
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 6; i++) {
         await sleep(1500);
         await page.mouse.move(150 + i, 180);
       }
@@ -96,6 +96,6 @@ test("active history browsing holds centuriond, idle tabs release it and input r
       const result = await execute(centurion, ["--database", join(dir, "runs.db"), "--daemon", "never", "--json", "script", "run", script]);
       completed = JSON.parse(result.stdout).id;
     },
-    { daemonCommand: centuriond, idleExit: "3500ms" },
+    { daemonCommand: centuriond, idleExit: "6000ms" },
   );
 });
