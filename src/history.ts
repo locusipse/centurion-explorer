@@ -1,3 +1,4 @@
+import { active, onActivityChange } from "./activity-window.js";
 import { highlighted } from "./syntax.js";
 // Native EventSource keeps the last delivered sequence across network reconnects.
 interface Entry {
@@ -23,7 +24,9 @@ let start = 0,
   last = 0,
   newest = 0,
   live = true,
-  source: EventSource;
+  held = false,
+  finished = false,
+  source: EventSource | undefined;
 let entries: Entry[] = [];
 let refreshTimer: number | undefined;
 // One line per activity, from the run's recorded calls (change P-123), read again while the run moves.
@@ -202,7 +205,12 @@ function openPage(after: number, tail: boolean) {
   start = last = after;
   live = tail;
   buttons();
-  source = new EventSource(location.pathname + "/events?after=" + after);
+  held = finished = false;
+  connect();
+}
+function connect() {
+  if (!active() || finished) return;
+  source = new EventSource(location.pathname + "/events?after=" + last);
   source.addEventListener("snapshot", ({ data }) => {
     newest = Math.max(newest, Number(data));
     const target = Number(/^#event-(\d+)$/.exec(location.hash)?.[1]);
@@ -211,7 +219,7 @@ function openPage(after: number, tail: boolean) {
     buttons();
   });
   source.onerror = () => (state.textContent = "Disconnected · reconnecting");
-  let held = false;
+
   source.onmessage = ({ data }) => {
     const e: Entry = JSON.parse(data);
     if (e.sequence <= last) return;
@@ -241,7 +249,8 @@ function openPage(after: number, tail: boolean) {
     if (live && !location.hash && !reading) rows.scrollTop = rows.scrollHeight;
   };
   source.addEventListener("complete", () => {
-    source.close();
+    finished = true;
+    source?.close();
     refreshSteps();
     state.textContent =
       location.hash.startsWith("#event-") &&
@@ -251,7 +260,8 @@ function openPage(after: number, tail: boolean) {
     refreshOverview();
   });
   source.addEventListener("unavailable", (event) => {
-    source.close();
+    finished = true;
+    source?.close();
     state.textContent =
       event.data === '"not_found"'
         ? "Run unavailable"
@@ -281,10 +291,20 @@ function navigate() {
 }
 window.addEventListener("hashchange", navigate);
 refreshSteps();
-// A long call adds no event for minutes: while the run is not finished (the page has the section), read the lines every 5 s.
-if (document.getElementById("running-now")) window.setInterval(refreshSteps, 5000);
-window.addEventListener("pagehide", () => source.close());
-window.addEventListener("pageshow", (event) => {
-  if (event.persisted) navigate();
+// Reading an older page must preserve its rows, expanded details and cursor.
+onActivityChange((ready) => {
+  if (ready) {
+    refreshOverview();
+    refreshSteps();
+    connect();
+  } else {
+    source?.close();
+    if (!finished) state.textContent = "Paused · interact to resume";
+  }
 });
+window.setInterval(() => {
+  if (!active()) return;
+  if (document.getElementById("running-now")) refreshSteps();
+  else if (finished) refreshOverview();
+}, 5000);
 navigate();

@@ -1,3 +1,4 @@
+import { scheduleRead } from "../src/activity-window.ts";
 import {
   btn,
   cap,
@@ -107,7 +108,7 @@ export function createActivityInspector({
     revision,
     restore;
   function reset() {
-    clearTimeout(timer);
+    timer?.();
     controller?.abort();
     key = calls = attempts = revision = restore = undefined;
     error = loading = false;
@@ -135,7 +136,7 @@ export function createActivityInspector({
   }
   async function load() {
     if (loading || !key || signal.aborted) return;
-    clearTimeout(timer);
+    timer?.();
     loading = true;
     const request = (controller = new AbortController());
     try {
@@ -173,7 +174,7 @@ export function createActivityInspector({
           ].includes(n?.status) ||
           calls?.some((c) => c.finished_at_ms == null)
         )
-          timer = setTimeout(load, 2200);
+          timer = scheduleRead(load, 2200);
       }
     }
   }

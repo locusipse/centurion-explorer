@@ -1,3 +1,4 @@
+import { scheduleRead } from "./activity-window.js";
 // A running model turn under its call on the activity logs page (Centurion ADR-0123, change P-146): polls `<run>/turns`
 // once a second and shows the turn's text so far (never its thinking), its tool uses with their targets and its usage.
 // When the turn's row is gone the turn has ended, and the page says to refresh for the finished call.
@@ -94,7 +95,7 @@ async function follow() {
   } catch {
     for (const section of sections) if (!section.dataset.ended) section.querySelector(".live-turn-state")!.textContent = "Reconnecting…";
   }
-  window.setTimeout(follow, 1000);
+  scheduleRead(follow, 1000);
 }
 
 if (sections.length) void follow();

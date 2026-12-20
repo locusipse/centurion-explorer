@@ -1,3 +1,4 @@
+import { scheduleRead } from "../src/activity-window.ts";
 import { esc, when } from "@locusipse/ui-framework";
 
 function timestamp(value) {
@@ -123,7 +124,7 @@ export function liveJob(
   const visible = () =>
     host.isConnected && !controller.signal.aborted && !signal.aborted;
   function schedule() {
-    timer = setTimeout(poll, 3000);
+    timer = scheduleRead(poll, 3000);
   }
   async function poll() {
     if (!visible()) return;
@@ -156,7 +157,7 @@ export function liveJob(
   }
   schedule();
   return () => {
-    clearTimeout(timer);
+    timer?.();
     controller.abort();
   };
 }

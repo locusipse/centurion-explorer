@@ -1,3 +1,4 @@
+import { scheduleRead } from "./activity-window.js";
 const state = document.querySelector<HTMLElement>("#output-state")!;
 const content = document.querySelector<HTMLElement>("#output-lines")!;
 let cursor = 0,
@@ -36,7 +37,7 @@ async function follow() {
   } catch {
     state.textContent = "Reconnecting to the output source…";
   }
-  window.setTimeout(follow, 600);
+  scheduleRead(follow, 600);
 }
 void follow();
 export {};
