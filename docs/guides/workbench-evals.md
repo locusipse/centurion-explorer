@@ -12,7 +12,6 @@ workflow. Use **Compare eval runs**
 to select a baseline and candidate. Results retain their configuration
 revision and per-check evidence. This controls the local Workbench runner.
 It is available in local Explorer with the explicit configuration above.
-[Set up Workbench evidence](https://github.com/locusipse/product-workbench#open-evals-in-explorer)
 
 When Workbench has a prepared live submission registered, choose it under
 **Live evals**. Review the execution profile, both submission digests, the
