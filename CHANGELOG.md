@@ -42,7 +42,7 @@ What changed in each tagged release of Centurion Explorer, newest first.
   counted, and their cost shows as "Cost (USD, list price)". A turn on a
   model Centurion's price table lacks (`api_unpriced`) shows its cost as
   unpriced, not unreported (change P-110, Centurion
-  [ADR-0116](https://github.com/locusipse/products/blob/9f82e4847c73b16e9601557dffaf3e4859117dd5/centurion/adrs/0116-the-anthropic-api-vendor.md) section 9).
+  ADR-0116 section 9).
 - A run page whose run has not finished shows the run tree's streaming
   model turns: for each one the calling run, activity, model, output tokens
   so far, the block being written and how long ago its last event came. The
