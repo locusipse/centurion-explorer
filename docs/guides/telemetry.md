@@ -3,9 +3,9 @@
 Explorer's service sends its own metrics, traces and logs to an
 OpenTelemetry collector, such as the local Grafana stack in the
 organization's infrastructure repository (EX22,
-[Explorer ADR 0004](https://github.com/locusipse/products/blob/main/centurion-explorer/adrs/0004-explorers-telemetry.md),
+Explorer ADR 0004,
 change P-82). It follows the engine's rules for when and where telemetry is
-sent ([ADR-0104](https://github.com/locusipse/products/blob/main/centurion/adrs/0104-telemetry-through-a-first-party-otlp-exporter.md)).
+sent (ADR-0104).
 
 ## Turning it on
 
