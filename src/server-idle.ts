@@ -1,3 +1,4 @@
+import { createServer } from "node:net";
 import type { Server } from "node:http";
 
 // Local sessions launched with on-demand Centurion have the same default
@@ -13,15 +14,27 @@ export function serverIdleMs(env: NodeJS.ProcessEnv): number {
 }
 
 export function retireWhenIdle(server: Server, ms: number, stopped: () => void) {
-  if (!ms) return;
   let active = 0;
+  let due = 0;
+  let closing = false;
+  function shutdown() {
+    if (closing) return;
+    closing = true;
+    server.close(stopped);
+  }
+  control(server, () => {
+    if (!ms) return -2;
+    return active ? -1 : Math.max(0, Math.ceil(due - performance.now()));
+  }, shutdown);
+  if (!ms) return;
   let timer: NodeJS.Timeout | undefined;
   function arm() {
     if (active || !server.listening) return;
+    due = performance.now() + ms;
     timer = setTimeout(() => {
       // No open responses remain. Drop any incomplete headers and unused
       // keep-alive sockets as well, so the process can actually exit.
-      server.close(stopped);
+      shutdown();
       server.closeAllConnections();
     }, ms);
   }
@@ -35,4 +48,36 @@ export function retireWhenIdle(server: Server, ms: number, stopped: () => void) 
       arm();
     });
   });
+}
+
+// Only the launching user can reach this socket. Control requests never enter
+// the HTTP request accounting above or acquire a daemon hold.
+function control(server: Server, status: () => number, stop: () => void) {
+  const path = process.env.CTRN_CONTROL;
+  if (!path || process.env.EXPLORER_HOSTED_CONFIG) return;
+  delete process.env.CTRN_CONTROL;
+  const listener = createServer((socket) => {
+    socket.setTimeout(2000, () => socket.destroy());
+    socket.on("error", () => socket.destroy());
+    let line = "";
+    socket.on("data", (data) => {
+      line += data;
+      if (line.length > 64) return void socket.destroy();
+      if (!line.includes("\n")) return;
+      socket.removeAllListeners("data");
+      const message = JSON.stringify({
+        pid: process.pid,
+        uptime_ms: Math.floor(process.uptime() * 1000),
+        retires_in_ms: status(),
+      }) + "\n";
+      if (line === "status\n") socket.end(message);
+      else if (line === `stop ${process.pid}\n`) {
+        socket.setTimeout(0);
+        server.once("close", () => socket.end(message));
+        stop();
+      } else socket.destroy();
+    });
+  });
+  server.once("close", () => listener.close());
+  listener.listen(path);
 }
