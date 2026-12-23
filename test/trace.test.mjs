@@ -4,7 +4,7 @@ import { spanId, traceId, traceTemplate, traceUrl } from "../dist/trace.js";
 import { describe } from "../dist/steps.js";
 import { activityLogs } from "../dist/logs.js";
 
-// A step links to its span (Centurion ADR-0120 section 4, change P-126): the ids are computed as Centurion computes them.
+// A step links to its span: the ids are computed as Centurion computes them.
 
 test("trace and span ids are the ones Centurion emits", () => {
   // The root of Centurion's own telemetry test, and the trace id its span carries.

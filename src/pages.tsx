@@ -229,7 +229,7 @@ function PendingWork({
     </section>
   );
 }
-/** The input's top-level keys and size, so a collapsed input says what it holds (change P-123). */
+/** The input's top-level keys and size, so a collapsed input says what it holds. */
 export function inputSummary(input: unknown) {
   const size = new TextEncoder().encode(JSON.stringify(input) ?? "").length;
   const bytes = size < 1024 ? size + " bytes" : (size / 1024).toFixed(1) + " KiB";

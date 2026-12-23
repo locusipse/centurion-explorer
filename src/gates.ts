@@ -19,7 +19,7 @@ export interface Gate {
   /** It may quote agent output: untrusted. */
   summary: string;
   answers: string[];
-  /** The gate takes a `revise` answer, which `centurion annotate send` gives (Centurion ADR-0092). */
+  /** The gate takes a `revise` answer, which `centurion annotate send` gives. */
   revise: boolean;
 }
 
@@ -36,13 +36,13 @@ export type GatesView =
   | { state: "unconfigured" }
   | { state: "error"; message: string };
 
-/** The action grant that answers a gate (Centurion ADR-0101): `begin` for the spec gate, `gate.answer` for every other. */
+/** The action grant that answers a gate: `begin` for the spec gate, `gate.answer` for every other. */
 export const gateGrant = (gate: Pick<Gate, "name">) => (gate.name === "spec" ? "begin" : "gate.answer");
 
 /** The decisions a gate card offers a form for: those of approve and reject the gate's recorded answers include. */
 export const gateDecisions = (gate: Pick<Gate, "answers">) => ["approve", "reject"].filter((decision) => gate.answers.includes(decision));
 
-/** The fixed prompt of the engine's question for a gate (Centurion ADR-0094): the reference, not the gate's text. */
+/** The fixed prompt of the engine's question for a gate: the reference, not the gate's text. */
 export const gateReference = (key: string) => "centurion gate " + key;
 
 /** A pending interaction and the run that holds it. */
@@ -87,8 +87,8 @@ export function gateCommands(interaction: string, root: string): { label: string
 }
 
 /**
- * The commands that show a run's recorded spec and send a batch of comments from a terminal (Centurion ADR-0092
- * section 6). Explorer never runs them. Comments are drafted on the person's machine with `centurion annotate add`.
+ * The commands that show a run's recorded spec and send a batch of comments from a terminal.
+ * Explorer never runs them. Comments are drafted on the person's machine with `centurion annotate add`.
  */
 export function annotateCommands(root: string): { label: string; command: string }[] {
   return [

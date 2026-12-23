@@ -11,7 +11,7 @@ import { detail } from "../dist/pages.js";
 import { parseTurns, readTurns } from "../dist/turn-progress-data.js";
 import { runner } from "./fake-centurion.mjs";
 
-// The running model turns of a run tree (Centurion ADR-0116 section 10, change P-110; ADR-0123, change P-146): Explorer
+// The running model turns of a run tree: Explorer
 // reads them only through `centurion turn progress <root> --json`, centurion.turn_progress.v2 (or v1 from an older
 // Centurion), for the root of a scoped run.get.
 

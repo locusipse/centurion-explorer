@@ -7,7 +7,7 @@ const profiles = new Map([
 const vendors = new Map([
   ["claude", "Claude"],
   ["codex", "Codex"],
-  // The Messages API itself (Centurion ADR-0116): cost at list price from Centurion's dated price table.
+  // The Messages API itself: cost at list price from Centurion's dated price table.
   ["anthropic", "Anthropic API"],
 ]);
 const fields = [
@@ -29,7 +29,7 @@ function counted(value: unknown, key: string) {
   if (key === "cost_usd" || Number.isSafeInteger(value)) return value;
 }
 
-/// True for a model turn of `centurion.turn@1` (Centurion ADR-0110): one turn with no vendor tool,
+/// True for a model turn of `centurion.turn@1`: one turn with no vendor tool,
 /// whose result lists its metrics under `model_calls`, each with `kind: "model"`.
 export function isModelCall(call: Effect) {
   return call.capability === "turn.call";
@@ -49,8 +49,8 @@ function turnMetrics(output: Record<string, unknown>) {
 }
 
 // A session receipt keeps every measurement under `model_usage`; an agent result keeps the
-// token counts under `usage` and the cost beside it (ADR-0106 section 3); a model turn keeps
-// both in its `model_calls` entry (ADR-0110).
+// token counts under `usage` and the cost beside it; a model turn keeps
+// both in its `model_calls` entry.
 function measured(call: Effect, key: string) {
   if (call.capture !== "full" || call.state !== "finished") return;
   const output = object(call.output);
@@ -204,8 +204,8 @@ export function Usage({ calls }: { calls: Effect[] }) {
                     : values
                         .reduce((total, value) => total + BigInt(value), 0n)
                         .toLocaleString("en-US");
-                // Codex reports no cost: an agent call's absent cost is not zero (ADR-0106 section 3). An Anthropic API
-                // turn on a model Centurion's price table lacks is billed api_unpriced, with no cost (ADR-0116 section 9).
+                // Codex reports no cost: an agent call's absent cost is not zero. An Anthropic API
+                // turn on a model Centurion's price table lacks is billed api_unpriced, with no cost.
                 const unreported =
                   model !== undefined &&
                   vendor === "Codex" &&

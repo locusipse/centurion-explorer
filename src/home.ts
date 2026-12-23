@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 /**
- * Centurion's home and its `config.toml` (Centurion ADR-0114), read the way `centurion` reads them so that Explorer finds the
+ * Centurion's home and its `config.toml`, read the way `centurion` reads them so that Explorer finds the
  * same database without a flag. A small reader for the subset the installer writes, with no TOML package: `[table]` headers and
  * `key = value` lines with a basic string, integer or boolean value, comments and blank lines. Anything else is an error that
  * names the file and line; unknown tables and keys are the caller's to ignore.
@@ -108,7 +108,7 @@ export function readConfig(home: string): Toml {
 }
 
 /**
- * The database `centurion` uses without `--database` (Centurion ADR-0114): `$CENTURION_DATABASE` when set and not empty, else
+ * The database `centurion` uses without `--database`: `$CENTURION_DATABASE` when set and not empty, else
  * `[daemon] database` from `<home>/config.toml` (a relative path is relative to the home), else `<home>/data/centurion.db`.
  * Absolute, and the file is never created.
  */

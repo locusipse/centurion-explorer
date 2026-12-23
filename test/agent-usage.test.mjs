@@ -6,7 +6,7 @@ import { activityLogs } from "../dist/logs.js";
 
 // The agent activity's version 2 result schema, copied byte for byte from Centurion
 // (`result_schema_v2` in src/host/agent_contract.cpp). Its digest is pinned so a change
-// to the recorded result fails here (ADR-0106 section 9, proposal 0017 check C10).
+// to the recorded result fails here.
 const schemaText = readFileSync(new URL("fixtures/agent-result-v2.schema.json", import.meta.url), "utf8");
 const resultSchemaV2Sha256 = "ea7b6775719972baf71aeecc1feab8d4eecd2f5f25f8be809cd5eed2d65fb4e1";
 const calls = JSON.parse(readFileSync(new URL("fixtures/agent-run-v2-calls.json", import.meta.url), "utf8"));
@@ -111,7 +111,7 @@ test("an agent call with no recorded input or output takes its vendor from its i
   assert.match(text(activityLogs("run", "", [metadata])), /Codex usage · unknown modelAgent calls1/);
 });
 
-// A model turn of `centurion.turn@1` over `turn.call` (Centurion ADR-0110, change P-96): its metrics are in
+// A model turn of `centurion.turn@1` over `turn.call`: its metrics are in
 // `model_calls`, each with `kind: "model"`; Codex reports no cost (`cost_usd` null, `billing` tokens_only).
 function turn(id, vendor, model, usage, cost) {
   return {
@@ -154,7 +154,7 @@ test("a model turn's call view names its vendor and its kind", () => {
   assert.match(page, /turn\.call\/headless@1 · version 1/);
 });
 
-// An `anthropic` turn (Centurion ADR-0116 section 9, change P-110): usage under the turn contract's names, cache tokens
+// An `anthropic` turn: usage under the turn contract's names, cache tokens
 // included, and `cost_usd` at list price (`api_list_price`) or null for a model the price table lacks (`api_unpriced`).
 function apiTurn(id, model, usage, cost) {
   const call = turn(id, "anthropic", model, usage, cost);

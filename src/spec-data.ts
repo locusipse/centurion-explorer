@@ -2,8 +2,8 @@ import { exactly, integer, isRecord, oneLine, only, plain, readCli, refuse, Refu
 export { forgetCli as forgetSpec, ttlMs, timeoutMs } from "./centurion-cli.js";
 
 // What Explorer reads of a spec under review: Centurion's store, through `centurion annotate history <root> --json`, the
-// contract `centurion.spec.v1` (Centurion ADR-0092 sections 6 and 9). Explorer reads no SQL, no effect log and no child input
-// for it. The program's output is checked against the bounds of that ADR and refused when it breaks one, never repaired.
+// contract `centurion.spec.v1`. Explorer reads no SQL, no effect log and no child input
+// for it. The program's output is checked against the contract's bounds and refused when it breaks one, never repaired.
 
 export type Verdict = "applied" | "declined" | "answered";
 export type Kind = "delete" | "insert" | "replace" | "remark";
@@ -27,7 +27,7 @@ export interface Comment {
   answer?: Answer;
 }
 
-/** A sent batch. `by_claimed` is a copy of the sender's principal, not an authority (R74, R75). */
+/** A sent batch. `by_claimed` is a copy of the sender's principal, not an authority. */
 export interface Batch {
   batch_id: string;
   /** The run that opened the gate this batch answers, and the gate's key in the store: the two columns of its gate row. */
@@ -99,18 +99,18 @@ export interface ConductorView {
   batches: { batch: Batch; answered: boolean; comments: Pinned[] }[];
 }
 
-// The contract's own bounds (Centurion ADR-0092 sections 1, 2 and 6).
+// The contract's own bounds.
 const maxText = 65536;
 const maxComments = 64;
-/** At most 64 batches a root run, orphans included (ADR-0092 section 1). */
+/** At most 64 batches a root run, orphans included. */
 const maxBatches = 64;
 /**
- * Explorer's own ceiling, not the contract's: ADR-0092 bounds `annotate history` per conductor and per root but not in total,
+ * Explorer's own ceiling, not the contract's: Centurion bounds `annotate history` per conductor and per root but not in total,
  * and says a reader sets its own ceiling and treats an overflow as an error. More conductors than batches is not a record the
  * delivery chain makes, and the bound keeps the page and the output buffer finite.
  */
 const maxConductors = 64;
-/** A conductor records at most 9 versions: version 1 and one per revision, with `max_revisions` at most 8 (ADR-0092 section 7). */
+/** A conductor records at most 9 versions: version 1 and one per revision, with `max_revisions` at most 8. */
 const maxVersions = 9;
 /** Every version after the first of a conductor answers a distinct batch, so a root holds at most this many versions in all. */
 const maxVersionsInRoot = maxBatches + maxConductors;
@@ -284,7 +284,7 @@ function parseConductor(value: unknown): Conductor {
 }
 
 /**
- * Validates the output of `centurion annotate history <root> --json`. Anything outside `centurion.spec.v1` or ADR-0092's
+ * Validates the output of `centurion annotate history <root> --json`. Anything outside `centurion.spec.v1` or its
  * bounds throws a `Refused`; nothing is repaired.
  */
 export function parseHistory(text: string, root: string): SpecHistory {

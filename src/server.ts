@@ -81,7 +81,7 @@ const main = (() => {
 })();
 const policyPath = process.env.EXPLORER_HOSTED_CONFIG;
 const evalRunner = configuredEvalRunner();
-// Explorer ADR 0002: with EXPLORER_DAEMON_COMMAND, in local mode only, Explorer starts the daemon when none answers and holds
+// With EXPLORER_DAEMON_COMMAND, in local mode only, Explorer starts the daemon when none answers and holds
 // it while a browser connection is open. Read only when run as the program, so a test importing the route table is unaffected.
 const daemon = (() => {
   try {
@@ -92,7 +92,7 @@ const daemon = (() => {
     return undefined;
   }
 })();
-// With no socket named and no hosted policy, Explorer finds the database as `centurion` does without a flag (Centurion ADR-0114):
+// With no socket named and no hosted policy, Explorer finds the database as `centurion` does without a flag:
 // $CENTURION_DATABASE, else config.toml in the home, else <home>/data/centurion.db, and reads <database>.sock. Like the daemon
 // settings, read as the program only, so a test importing the route table never reads the real home.
 const socket = (() => {
@@ -128,14 +128,14 @@ const playerAssets = new Map([
   ["/workspace-shell.css", {type:"text/css", bytes:readFileSync(new URL("./workspace-shell.css",import.meta.url))}],
   ["/workspace-shell.js", {type:"text/javascript", bytes:readFileSync(new URL("./workspace-shell.js",import.meta.url))}],
   ["/process-output.js", {type:"text/javascript", bytes:readFileSync(new URL("./process-output.js",import.meta.url))}],
-  // The run page's streaming model turns (Centurion ADR-0116 section 10). Served always; it acts only on a page with the section.
+  // The run page's streaming model turns. Served always; it acts only on a page with the section.
   ["/turn-progress.js", {type:"text/javascript", bytes:readFileSync(new URL("./turn-progress.js",import.meta.url))}],
-  // A running turn's progress under its call on the activity logs page (Centurion ADR-0123). Served always; it acts only on a
+  // A running turn's progress under its call on the activity logs page. Served always; it acts only on a
   // page with a running turn.
   ["/turn-live.js", {type:"text/javascript", bytes:readFileSync(new URL("./turn-live.js",import.meta.url))}],
-  // Comment drafts in the tab's sessionStorage (Explorer ADR 0001 section 7). Served always; it acts only on a page with drafts.
+  // Comment drafts in the tab's sessionStorage. Served always; it acts only on a page with drafts.
   ["/spec-drafts.js", {type:"text/javascript", bytes:readFileSync(new URL("./spec-drafts.js",import.meta.url))}],
-  // The live file tree's updates from the watch (Explorer ADR 0003). Served always; it acts only on a page with a live tree.
+  // The live file tree's updates from the watch. Served always; it acts only on a page with a live tree.
   ["/workspace-watch.js", {type:"text/javascript", bytes:readFileSync(new URL("./workspace-watch.js",import.meta.url))}],
   [
     "/player.js",
@@ -181,9 +181,9 @@ const playerAssets = new Map([
 /**
  * Every route Explorer serves. Each answers GET only, and 405 to any other method, except the two write routes, which also
  * take a POST when they are switched on: the eval launch (with an eval runner configured) and the action route (with
- * `EXPLORER_ACTIONS=1`, never hosted; Explorer ADR 0001). `example` is a path the route matches, for the test that walks
- * the table. A path that matches no route is GET only as well. `template` is the route's name in telemetry (Explorer ADR
- * 0004 section 2): a request is measured by its template, never by its path.
+ * `EXPLORER_ACTIONS=1`, never hosted). `example` is a path the route matches, for the test that walks
+ * the table. A path that matches no route is GET only as well. `template` is the route's name in telemetry:
+ * a request is measured by its template, never by its path.
  */
 export const routes: readonly { name: string; template: string; pattern: RegExp; example: string; write?: "evals" | "actions" }[] = [
   { name: "evals", template: "/evals", pattern: /^\/evals$/, example: "/evals", write: "evals" },
@@ -234,7 +234,7 @@ export function routeTemplate(path: string) {
 const measuredMethods = new Set(["GET", "POST", "HEAD"]);
 
 /**
- * Measures one request (Explorer ADR 0004 sections 2-3): a server span named by method and route template, the run id it
+ * Measures one request: a server span named by method and route template, the run id it
  * reads on the span only, and one `http.server.duration` value by route template, method and status when the response
  * closes. An event stream is measured until it closes.
  */
@@ -277,7 +277,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
     return;
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  // Every request in flight and every open event stream is a browser connection that holds the daemon (ADR 0002).
+  // Every request in flight and every open event stream is a browser connection that holds the daemon.
   const held = daemon && !policyPath;
   if (held) res.once("close", () => daemon.leave());
   try {
@@ -302,7 +302,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       await serveActions(req, res, url, origin, local, decodeURIComponent(action[1]));
       return;
     }
-    // The measurements page (EX24, Explorer ADR 0004 decision 5, proposed): local mode only; hosted, it does not exist.
+    // The measurements page (proposed): local mode only; hosted, it does not exist.
     if (url.pathname === "/telemetry") {
       if (policyPath) throw new EngineError("not_found", "Unknown page");
       res.end(measurementsPage(telemetry.measurements(), telemetry.on));
@@ -622,7 +622,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
         const active = terminalSocket && terminalId(runId)
           ? await listTerminals(terminalSocket, runId).catch(() => [])
           : [];
-        // Each call links to its span when a trace URL is configured (local mode, change P-126); the root comes from run.get.
+        // Each call links to its span when a trace URL is configured (local mode); the root comes from run.get.
         const template = traceTemplate();
         const root = template ? (await query<Detail>(socket, scope, "run.get", { run_id: runId })).run.root_run_id : "";
         res.end(activityLogs(runId, activity, result.calls, event,
@@ -637,7 +637,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
       }
       return;
     }
-    // The live workspace (Explorer ADR 0003): the file and the watch go to `centuriond` with the run id as given, and the path
+    // The live workspace: the file and the watch go to `centuriond` with the run id as given, and the path
     // only as an argument after a shape check. The daemon confines it; Explorer reads no disk and runs no git.
     const liveFile = /^\/runs\/([^/]+)\/workspace\/file$/.exec(url.pathname);
     if (liveFile) {
@@ -670,7 +670,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
     if (workspace) {
       const { run } = await query<Detail>(socket, scope, "run.get", { run_id: decodeURIComponent(workspace[1]) });
       // Everything on the page is read through the Centurion program from its store, for the root of the run `run.get` returned.
-      // The live part is read from `centuriond` when its welcome lists the workspace operations (Explorer ADR 0003).
+      // The live part is read from `centuriond` when its welcome lists the workspace operations.
       const [view, ops] = await Promise.all([collect(source, run), servedOps(source)]);
       const at = parseAt(url.searchParams.get("at"));
       const live: LivePart | undefined = liveServed(ops) ? { tree: await readTree(source, run.id, at), at } : undefined;
@@ -683,7 +683,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
     const streaming = /^\/runs\/([^/]+)\/turns$/.exec(url.pathname);
     if (streaming) {
       // The run tree's streaming model turns, read through the Centurion program from its store for the root of the run
-      // `run.get` returned (Centurion ADR-0116 section 10). The page polls this while the run is not finished.
+      // `run.get` returned. The page polls this while the run is not finished.
       // A finished run is the page's last poll: no program is run, and no turn read up to 2 seconds earlier is shown with it.
       const { run } = await query<Detail>(socket, scope, "run.get", { run_id: decodeURIComponent(streaming[1]) });
       const finished = isFinal(run.status);
@@ -711,7 +711,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
     const readSteps = async (run: string): Promise<Record<string, Step> | undefined> => {
       try {
         const { calls } = await query<{ calls: Effect[] }>(socket, scope, "run.effects", { run_id: run });
-        // A trace link needs the run's root, read only when a trace URL is configured (local mode, change P-126).
+        // A trace link needs the run's root, read only when a trace URL is configured (local mode).
         const template = traceTemplate();
         const root = template ? (await query<Detail>(socket, scope, "run.get", { run_id: run })).run.root_run_id : "";
         return describe(calls, template ? (call) => traceUrl(template, root, run, call) : undefined);
@@ -722,7 +722,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
     };
     const stepsRoute = /^\/runs\/([^/]+)\/steps$/.exec(url.pathname);
     if (stepsRoute) {
-      // One line per activity, from the run's recorded calls (change P-123); the history shows it beside each activity's events.
+      // One line per activity, from the run's recorded calls; the history shows it beside each activity's events.
       // A daemon without run.effects gives no lines, and the history stays as it is.
       const read = await readSteps(decodeURIComponent(stepsRoute[1]));
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(
@@ -878,7 +878,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, route: string) 
 }
 
 if (main) {
-  // Explorer ADR 0004: export only with OTEL_EXPORTER_OTLP_ENDPOINT, loopback unless CENTURION_OTLP_ALLOW_REMOTE=1.
+  // Export only with OTEL_EXPORTER_OTLP_ENDPOINT, loopback unless CENTURION_OTLP_ALLOW_REMOTE=1.
   telemetry.start(exportSettings(process.env));
   // Local mode keeps the last five minutes of the same instruments for `GET /telemetry`, whether or not export is on.
   if (!policyPath) telemetry.measure();
@@ -890,7 +890,7 @@ if (main) {
       });
 }
 if (main) {
-  // A batch's review page is a GET whose query carries the drafted comments, up to 192 KiB (Explorer ADR 0001 sections 3-4).
+  // A batch's review page is a GET whose query carries the drafted comments, up to 192 KiB.
   const server = createServer({ maxHeaderSize: 256 * 1024 }, serve);
   retireWhenIdle(server, serverIdleMs(process.env), () => {
     console.log("Centurion Explorer stopped.");

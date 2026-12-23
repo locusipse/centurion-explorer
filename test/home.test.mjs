@@ -8,7 +8,7 @@ import test from "node:test";
 import { centurionHome, defaultDatabase, defaultSocket, parseConfig, readConfig } from "../dist/home.js";
 import { fakeDaemon } from "./fake-daemon.mjs";
 
-// Explorer finds the database as `centurion` does without a flag (Centurion ADR-0114, change P-107): $CENTURION_DATABASE, else
+// Explorer finds the database as `centurion` does without a flag: $CENTURION_DATABASE, else
 // [daemon] database from <home>/config.toml (relative to the home), else <home>/data/centurion.db, with the home from
 // $CENTURION_HOME, else ~/.centurion. Every test names its own home in a temp directory, so none reads the real ~/.centurion.
 

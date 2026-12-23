@@ -71,7 +71,7 @@ export async function withExplorer(
       await once(daemon, "spawn");
       await untilReady(() => access(socket), daemon);
     };
-    // With `daemonCommand`, no daemon is started here: Explorer starts it on demand and holds it (Explorer ADR 0002).
+    // With `daemonCommand`, no daemon is started here: Explorer starts it on demand and holds it.
     if (!daemonCommand) await startDaemon();
     const port = await localPort(),
       origin = "http://127.0.0.1:" + port;
@@ -89,7 +89,7 @@ export async function withExplorer(
         EXPLORER_CENTURION_DATABASE: centurion || daemonCommand ? db : "",
         EXPLORER_DAEMON_COMMAND: daemonCommand ?? "",
         EXPLORER_DAEMON_IDLE_EXIT: idleExit ?? "",
-        // The action route (Explorer ADR 0001), off unless a case asks for it.
+        // The action route, off unless a case asks for it.
         EXPLORER_ACTIONS: actions ? "1" : "",
         // A daemon Explorer starts inherits its environment, so it writes the store the commands and Explorer read.
         ...(centurion ? { CENTURION_STORE: store } : {}),

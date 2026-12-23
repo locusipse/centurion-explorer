@@ -2,17 +2,17 @@ import { once } from "node:events";
 import { createServer } from "node:net";
 
 // A protocol-1 stand-in for `centuriond`: the engine's reads Explorer uses (run.get with interactions, run.list,
-// bundle.list), Centurion's read of its actors (`centurion.actor.list`) and its four write operations (Centurion ADR-0102).
+// bundle.list), Centurion's read of its actors (`centurion.actor.list`) and its four write operations.
 // A mutation needs a request key; the same key with the same arguments replays the first answer and settles nothing again,
 // and the same key with other arguments is `conflict`, as the daemon's request ledger does. Every frame it receives after
 // `hello` is kept in `seen`, and every action that reached a run in `settled`.
 export const centurionOps = ["centurion.actor.list", "centurion.gate.answer", "centurion.steer", "centurion.spec.send", "centurion.spec.ready"];
 export const engineOps = ["run.get", "run.list", "bundle.list"];
-// The daemon's own operations (engine ADR-0026). A hold lives no longer than its connection; `retire()` takes the steps of
+// The daemon's own operations. A hold lives no longer than its connection; `retire()` takes the steps of
 // the engine's Retiring section: the socket file goes, open follows end with `shutdown`, new requests answer `unavailable`
 // with `retiring`, and the connections close after the drain.
 export const daemonOps = ["daemon.hold", "daemon.release", "daemon.stop", "run.follow"];
-// Centurion's workspace reads (Centurion ADR-0103), served when the state has `workspace`: `tree(args)` and `file(args)` give
+// Centurion's workspace reads, served when the state has a workspace entry: `tree(args)` and `file(args)` give
 // `{ result }` or `{ error: { code, details } }`, and `watch(args)` gives the same with `events`, the first events of a watch.
 // `emit(event)` sends one more event to every open watch, and `endWatches(reason)` ends them.
 export const workspaceOps = ["centurion.workspace.tree", "centurion.workspace.file", "centurion.workspace.watch"];

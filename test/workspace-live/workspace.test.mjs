@@ -84,7 +84,7 @@ test(
   },
 );
 
-// A real Centurion run of the spec test bundle (Centurion ADR-0092): the fake claude edits NOTES.md, the workflow records version 1
+// A real Centurion run of the spec test bundle: the fake claude edits NOTES.md, the workflow records version 1
 // in Centurion's store and waits at a spec gate that takes comments. The test drafts and sends two comments with `centurion
 // annotate`, which store the batch and answer the gate `revise`. Explorer's daemon then continues the run: the conductor reads
 // the stored batch, the fake claude edits NOTES.md and the workflow records version 2 with an answer for each comment, then a
@@ -194,7 +194,7 @@ test(
   },
 );
 
-// EX20 and EX21 from the browser, against a real `centuriond` that Explorer starts on demand (Explorer ADR 0001 and 0002).
+// Comments and gates from the browser, against a real `centuriond` that Explorer starts on demand.
 // The `record` run waits at a spec gate that takes comments on version 1. The person drafts one comment of each kind in the tab
 // (sessionStorage; nothing is sent), opens the review page and confirms one batch: the store holds one batch of four comments
 // under the owner actor, and the loop records versions 2 and 3. A draft left on version 1 is then flagged stale and refused
@@ -348,7 +348,7 @@ test(
   },
 );
 
-// The live workspace (EX19, Explorer ADR 0003) against a real `centuriond` that Explorer starts (Centurion ADR-0103). The test
+// The live workspace against a real `centuriond` that Explorer starts. The test
 // writes a bundle of its own: a run records spec version 1 before any snapshot, then the fake claude edits NOTES.md (not
 // committed), a snapshot is taken and version 2 recorded; then an agent writes 300 files, so the next snapshot is truncated,
 // and version 3 is recorded. A last agent call writes LIVE.txt into the worktree and removes it again, each when the test says

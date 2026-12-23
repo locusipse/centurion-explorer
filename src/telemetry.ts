@@ -4,13 +4,13 @@ import { isIPv4 } from "node:net";
 import { monitorEventLoopDelay, performance, type IntervalHistogram } from "node:perf_hooks";
 
 /**
- * Explorer's service telemetry (EX22, Explorer ADR 0004): hand-written OTLP JSON posted with `fetch` to `/v1/traces`,
+ * Explorer's service telemetry: hand-written OTLP JSON posted with `fetch` to `/v1/traces`,
  * `/v1/metrics` and `/v1/logs` below `OTEL_EXPORTER_OTLP_ENDPOINT`, batched every second, as service `centurion-explorer`.
- * The rules for when and where it is sent are engine ADR-0104's: on only when the endpoint is set (and `OTEL_SDK_DISABLED` is
+ * The rules for when and where it is sent are the engine's: on only when the endpoint is set (and `OTEL_SDK_DISABLED` is
  * not `true`); an `https` or non-loopback endpoint is refused, logged once, unless `CENTURION_OTLP_ALLOW_REMOTE=1`; at most
  * once, a failed post dropped. No OpenTelemetry npm package is used. Until `start` is called with an endpoint, nothing is sent.
  *
- * The measurements page (EX24, Explorer ADR 0004 decision 5, proposed) reads the same instruments over the last five minutes,
+ * The measurements page (proposed) reads the same instruments over the last five minutes,
  * kept in the process once `measure` is called, whether or not export is on. With neither, every call here does nothing.
  */
 
@@ -26,12 +26,12 @@ export type ExportSettings =
 
 const loopbackNames = new Set(["localhost", "[::1]"]);
 
-/** Whether a URL's host is loopback: `localhost`, `127.0.0.0/8` or `::1` (ADR-0104 section 3). */
+/** Whether a URL's host is loopback: `localhost`, `127.0.0.0/8` or `::1`. */
 function loopback(hostname: string) {
   return loopbackNames.has(hostname.toLowerCase()) || (isIPv4(hostname) && hostname.startsWith("127."));
 }
 
-/** Reads the export settings from the environment (ADR-0104 section 3, Explorer ADR 0004 section 1). */
+/** Reads the export settings from the environment. */
 export function exportSettings(env: NodeJS.ProcessEnv): ExportSettings {
   const raw = env.OTEL_EXPORTER_OTLP_ENDPOINT;
   if (!raw || env.OTEL_SDK_DISABLED?.toLowerCase() === "true") return { state: "off" };
@@ -119,7 +119,7 @@ export interface Measurements {
   peak?: { heap: number; rss: number; lag: number };
 }
 
-/** How far back the measurements page looks (Explorer ADR 0004 decision 5): five minutes, in slots of ten seconds. */
+/** How far back the measurements page looks: five minutes, in slots of ten seconds. */
 export const windowMs = 5 * 60_000;
 const slotMs = 10_000;
 
@@ -158,7 +158,7 @@ const defaultSend: Send = async (url, body) => {
 };
 
 export interface StartOptions {
-  /** How often a batch goes, default 1 s (Explorer ADR 0004 section 1). */
+  /** How often a batch goes, default 1 s. */
   intervalMs?: number;
   send?: Send;
   /** Where the refusal and export failures are reported, default stderr. */

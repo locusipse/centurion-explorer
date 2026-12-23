@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { serverIdleMs } from "../dist/server-idle.js";
 import { DaemonKeeper, daemonSettings } from "../dist/daemon.js";
 
-// Explorer starts and holds `centuriond` (Explorer ADR 0002): it starts the daemon command when no daemon answers and waits
+// Explorer starts and holds `centuriond`: it starts the daemon command when no daemon answers and waits
 // for `welcome`, failing with the log's path past the deadline; it holds the daemon while a browser connection is open and
 // releases it at zero; a retiring daemon leads to a wait, a new start and a new hold; hosted mode starts nothing.
 
@@ -93,7 +93,7 @@ async function stream(origin) {
 const released = (hold) => (e) => e.event === "release" && e.pid === hold.pid && e.hold_id === hold.hold_id;
 const held = (pid) => (events) => events.find((e) => e.event === "hold" && (pid === undefined || e.pid === pid));
 
-test("the settings: off without the command and in hosted mode, defaults from the ADR, and contradictions refused", () => {
+test("the settings: off without the command and in hosted mode, the default cooldown and wait, and contradictions refused", () => {
   assert.equal(daemonSettings({}), undefined);
   assert.equal(daemonSettings({ EXPLORER_DAEMON_COMMAND: "/bin/centuriond", EXPLORER_CENTURION_DATABASE: "/d/runs.db",
     EXPLORER_HOSTED_CONFIG: "/policy.json" }), undefined);

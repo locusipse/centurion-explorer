@@ -1,4 +1,4 @@
-// Comment drafts on a spec, kept in the tab's sessionStorage until the person sends one batch (Explorer ADR 0001 section 7).
+// Comment drafts on a spec, kept in the tab's sessionStorage until the person sends one batch.
 // A draft keeps the version it was made on: the conductor run, the revision and the blob. Nothing here talks to a server: the
 // batch leaves the browser only as the query of the review page, which the person opens and then confirms. A draft whose
 // version is no longer the one shown is flagged stale and can only be discarded; a batch is never moved to another version.

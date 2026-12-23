@@ -1,4 +1,4 @@
-// The trace and span of a recorded call (Centurion ADR-0120 section 4, change P-126), computed as Centurion computes them, so
+// The trace and span of a recorded call, computed as Centurion computes them, so
 // a step on the run page links to its span in the local trace viewer. Ids only: nothing of a call's input or output is used.
 import { createHash } from "node:crypto";
 

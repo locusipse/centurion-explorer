@@ -8,7 +8,7 @@ import test from "node:test";
 import { describe, duration } from "../dist/steps.js";
 import { detail, inputSummary } from "../dist/pages.js";
 
-// The run page says what ran (change P-123): one line per activity from the run's recorded calls (`run.effects`), the
+// The run page says what ran: one line per activity from the run's recorded calls (`run.effects`), the
 // activities running now, and a collapsed input that names its keys.
 
 const call = (id, activity, capability, input, output, over = {}) => ({
@@ -171,7 +171,7 @@ test("the steps route answers one line per activity, and a daemon without run.ef
     assert.deepEqual(await answer.json(), { state: "ok", steps: { c1: { text: "command: make test, exit 0, 500 ms", state: "finished", started_at_ms: 1_000, finished_at_ms: 1_500 } } });
     assert.deepEqual(await (await fetch(two.origin + "/runs/r/steps")).json(), { state: "unavailable", steps: {} });
     assert.equal((await fetch(one.origin + "/runs/r/steps", { method: "POST" })).status, 405);
-    // With a trace URL, each step links to its span: the root's trace, the call's attempt and position (change P-126).
+    // With a trace URL, each step links to its span: the root's trace, the call's attempt and position.
     const traced = await serve(with_, { EXPLORER_TRACE_URL: "http://127.0.0.1:3000/t/{trace_id}/{span_id}" });
     try {
       const { steps } = await (await fetch(traced.origin + "/runs/r/steps")).json();

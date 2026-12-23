@@ -14,9 +14,9 @@ const gateBundle = process.env.CENTURION_GATE_BUNDLE;
 // EX21 against a real Centurion: the `workflow-gate` test bundle opens gates with the workflow library (`wf.gate`), which
 // records each gate in Centurion's store and asks the engine the question `centurion gate <key>`. Explorer takes the gate's name
 // and summary from the store (`gate list --recorded`) and the pending question's id from the engine, and shows the commands that
-// answer it. With the action route on (Explorer ADR 0001) and `centuriond` serving, started on demand by Explorer (ADR 0002), the
+// answer it. With the action route on and `centuriond` serving, started on demand by Explorer, the
 // card also offers the forms its actor's grants allow; a steer and an answer sent from the browser are recorded in the store with
-// the actor and the grant (Centurion ADR-0102). Set CENTURION_BIN to a Centurion build that has `gate list --recorded`,
+// the actor and the grant. Set CENTURION_BIN to a Centurion build that has `gate list --recorded`,
 // CENTURIOND_BIN to the `centuriond` of the same build, and CENTURION_GATE_BUNDLE to its
 // `src/host/testdata/bundles/workflow-gate` (the sibling `workflow-gate-child` is installed too).
 const centuriond = process.env.CENTURIOND_BIN;

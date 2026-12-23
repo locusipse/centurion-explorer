@@ -55,8 +55,8 @@ function frame(value: unknown) {
 }
 
 /**
- * The engine's read operations Explorer uses, Centurion's one read of its actors (Centurion ADR-0101), and Centurion's three
- * reads of a run's workspace (Centurion ADR-0103, Explorer ADR 0003): two answers and one stream.
+ * The engine's read operations Explorer uses, Centurion's one read of its actors, and Centurion's three
+ * reads of a run's workspace: two answers and one stream.
  */
 export const readOps = [
   "bundle.list", "bundle.get", "run.list", "run.get", "run.effects", "run.follow", "centurion.actor.list",
@@ -67,8 +67,8 @@ export const streamOps = ["run.follow", "centurion.workspace.watch"] as const;
 export type StreamOp = (typeof streamOps)[number];
 const streams = new Set<string>(streamOps);
 /**
- * Centurion's write operations on `centuriond` (Centurion ADR-0102). Only the action module sends them (Explorer ADR 0001
- * section 6): the read client below refuses each of them before it writes to the socket.
+ * Centurion's write operations on `centuriond`. Only the action module sends them: the read
+ * client below refuses each of them before it writes to the socket.
  */
 export const mutationOps = [
   "centurion.gate.answer", "centurion.steer", "centurion.spec.send", "centurion.spec.ready",
@@ -84,7 +84,7 @@ function readOnly(op: string) {
   if (!reads.has(op)) throw new EngineError("invalid", "The read client sends no " + op);
 }
 
-/** The operation each failed exchange was for, so the page's error handler can log it (Explorer ADR 0004 section 4). */
+/** The operation each failed exchange was for, so the page's error handler can log it. */
 const failedOps = new WeakMap<object, string>();
 
 /** The daemon operation an error came from, when it came from one. */
@@ -121,7 +121,7 @@ function missed(op: string, error: unknown) {
 
 /**
  * One request on its own connection, measured: a child span of the request's span and one `explorer.socket.duration` value
- * by operation and outcome (Explorer ADR 0004 sections 2-3). A stream is measured until it ends.
+ * by operation and outcome. A stream is measured until it ends.
  */
 async function* exchange(
   path: string,
@@ -248,7 +248,7 @@ export async function operations(path: string, scope: string): Promise<string[]>
 }
 
 /**
- * Sends one of Centurion's write operations. Only the action module calls this (Explorer ADR 0001 section 6, asserted by a
+ * Sends one of Centurion's write operations. Only the action module calls this (asserted by a
  * test): it refuses a read name, and a mutation without its request key.
  */
 export async function mutate<T>(
@@ -267,7 +267,7 @@ export async function mutate<T>(
   throw new Error("Daemon disconnected");
 }
 
-/** One file of a workspace snapshot, as `centurion workspace history --json` lists it (centurion.workspace.v1, Centurion ADR-0095). */
+/** One file of a workspace snapshot, as `centurion workspace history --json` lists it (centurion.workspace.v1). */
 export interface SnapshotFile {
   path: string;
   /** `A`, `M`, `D`, `T`, or `?` for an untracked file that is not ignored. */

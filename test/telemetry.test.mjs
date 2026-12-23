@@ -13,8 +13,8 @@ import { generateKeyPair, exportJWK } from "jose";
 import { request } from "node:http";
 import { fakeDaemon } from "./fake-daemon.mjs";
 
-// Explorer's service telemetry (EX22, Explorer ADR 0004, change P-82): hand-written OTLP JSON over fetch, on only with
-// OTEL_EXPORTER_OTLP_ENDPOINT, loopback only unless CENTURION_OTLP_ALLOW_REMOTE=1 (engine ADR-0104). A fake collector
+// Explorer's service telemetry: hand-written OTLP JSON over fetch, on only with
+// OTEL_EXPORTER_OTLP_ENDPOINT, loopback only unless CENTURION_OTLP_ALLOW_REMOTE=1, as for the engine's telemetry. A fake collector
 // receives what the service posts; each instrument, span and log record is checked by name and attributes.
 
 const fakeCenturiond = new URL("./fake-centuriond.mjs", import.meta.url).pathname;
@@ -393,7 +393,7 @@ test("starting and holding centuriond is logged, and the hold is measured", { ti
   }
 });
 
-// The measurements page (EX24, Explorer ADR 0004 decision 5, proposed): GET /telemetry, local mode only, the service's own
+// The measurements page (proposed): GET /telemetry, local mode only, the service's own
 // aggregates over the last five minutes of the instruments it exports, whether or not export is on.
 
 /** The values a measurements page shows: `{ streams, heap-latest, ..., routes: { template: { count, p95 } }, time, export }`. */

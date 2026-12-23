@@ -4,7 +4,7 @@ import { exactly, integer, isRecord, only, readCli, refuse, runId, size, type Cl
 import { readSpec, type SpecRead } from "./spec-data.js";
 
 // What Explorer shows of a run's workspace snapshots comes from Centurion's store: `centurion workspace history <root> --json`,
-// the contract `centurion.workspace.v1` (Centurion ADR-0095 section 3). Explorer reads no effect log for it: a snapshot is
+// the contract `centurion.workspace.v1`. Explorer reads no effect log for it: a snapshot is
 // Centurion's application data, the store holds the row, and a call that failed or was withheld recorded no row.
 
 /** What Explorer shows for one snapshot the store holds. */
@@ -32,11 +32,11 @@ export interface WorkspaceView {
   root: string;
   /** What Centurion's store holds of the root's workspace snapshots, oldest first; not configured, or an error, or the list. */
   snapshots: CliRead<Entry[]>;
-  /** What Centurion's store holds of the root run's spec (ADR-0092): read through `centurion annotate history`. */
+  /** What Centurion's store holds of the root run's spec: read through `centurion annotate history`. */
   spec?: SpecRead;
 }
 
-// The store's own bounds (Centurion ADR-0095 section 1 and migration 0005; ADR-0089 section 7 for the file list).
+// The store's own bounds, the file list's among them.
 const maxSnapshots = 256;
 const maxFiles = 256;
 const maxPath = 1024 + 8;

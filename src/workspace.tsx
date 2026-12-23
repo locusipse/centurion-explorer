@@ -239,7 +239,7 @@ function Batch({ held }: { held: ConductorView["batches"][number] }) {
 }
 
 /**
- * Drafting a batch on the latest version (Explorer ADR 0001 section 7), offered with the `comment` grant. The form is shown by
+ * Drafting a batch on the latest version, offered with the `comment` grant. The form is shown by
  * `/spec-drafts.js`, which keeps each draft in the tab's sessionStorage with the version it was made on (conductor run,
  * revision, blob) and lists them; nothing leaves the browser until the person opens the review page and confirms the batch.
  * A draft on an earlier version is flagged stale and can only be discarded.
@@ -290,7 +290,7 @@ function Drafts({ held, latest, run, root }: { held: ConductorView; latest: Spec
   );
 }
 
-/** Marking the latest version ready (Centurion ADR-0102 section 3), offered with the `ready` grant: the review page confirms. */
+/** Marking the latest version ready, offered with the `ready` grant: the review page confirms. */
 function Ready({ held, latest, run }: { held: ConductorView; latest: SpecVersion; run: string }) {
   return (
     <form className="spec-ready" method="get" action={runUrl(run) + "/actions"}>
@@ -381,7 +381,7 @@ function Conductor({ held, offers, view }: { held: ConductorView; offers: Readon
   );
 }
 
-/** The spec record of the root run, read from Centurion's store through `centurion annotate history` (ADR-0092 section 9). */
+/** The spec record of the root run, read from Centurion's store through `centurion annotate history`. */
 function Spec({ read, view, offers }: { read: SpecRead; view: WorkspaceView; offers: ReadonlySet<string> }) {
   const held = read.state === "ok" ? read.history.conductors.map(conductorView) : [];
   const drafting = offers.has("comment");
@@ -437,7 +437,7 @@ function Spec({ read, view, offers }: { read: SpecRead; view: WorkspaceView; off
   );
 }
 
-/** The live part of the page (Explorer ADR 0003): present only when the daemon lists Centurion's workspace operations. */
+/** The live part of the page: present only when the daemon lists Centurion's workspace operations. */
 export interface LivePart {
   /** The tree the daemon gave, live or at the version `at` names. */
   tree: TreeRead;
@@ -450,7 +450,7 @@ const versionUrl = (run: string, at?: At) => pageUrl({ run }) + (at ? "?" + new 
 
 const liveKinds: Record<string, string> = { file: "File", symlink: "Symbolic link", missing: "Deleted (tracked)" };
 
-/** Why the daemon gave no tree or no file: each refusal is a note on the page (Explorer ADR 0003 section 5). */
+/** Why the daemon gave no tree or no file: each refusal is a note on the page. */
 export function refusalNote(refused: { code: string; reason?: string; size?: number; message: string }, what: "file" | "tree" = "file") {
   switch (refused.reason) {
     case "path_refused":
@@ -597,7 +597,7 @@ function VersionFiles({ tree, run, at }: { tree: VersionTree; run: string; at: A
   );
 }
 
-/** The live tree, or the tree at a spec version, read from `centuriond` (Explorer ADR 0003). Reads nothing from disk. */
+/** The live tree, or the tree at a spec version, read from `centuriond`. Reads nothing from disk. */
 function Files({ live, view }: { live: LivePart; view: WorkspaceView }) {
   const { tree, at } = live;
   return (

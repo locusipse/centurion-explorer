@@ -29,7 +29,7 @@ let start = 0,
   source: EventSource | undefined;
 let entries: Entry[] = [];
 let refreshTimer: number | undefined;
-// One line per activity, from the run's recorded calls (change P-123), read again while the run moves.
+// One line per activity, from the run's recorded calls, read again while the run moves.
 let steps: Record<string, { text: string; state: string; started_at_ms: number; trace_url?: string }> = {};
 let stepsTimer: number | undefined;
 // The activities with a call started and not finished, and since when; the section is on the page only while the run is not.
@@ -46,7 +46,7 @@ function showRunning() {
   }));
   section.hidden = running.length === 0;
 }
-// A link to the step's span in the trace viewer (change P-126); it opens beside the page.
+// A link to the step's span in the trace viewer; it opens beside the page.
 function traceLink(url: string) {
   const link = document.createElement("a");
   link.className = "trace-link";
