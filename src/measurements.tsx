@@ -39,7 +39,7 @@ export function measurementsPage(view: Measurements, exporting: boolean) {
       <h1>Measurements</h1>
       <p>
         This service's own measurements over the last five minutes: the aggregates, kept in the process, of the instruments
-        it exports (Explorer ADR 0004). They are not read back from a telemetry stack. Export to a collector is{" "}
+        it exports. They are not read back from a telemetry stack. Export to a collector is{" "}
         <strong data-export={exporting ? "on" : "off"}>{exporting ? "on" : "off"}</strong>.
       </p>
       <p>

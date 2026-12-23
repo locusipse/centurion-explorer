@@ -299,7 +299,7 @@ const sizeOf = (details: unknown) => (isRecord(details) && count(details.size) ?
  * (`not_found`), and the daemon's own `unavailable` reasons. Every other error is the route's to handle.
  */
 function refusalOf(error: unknown) {
-  if (error instanceof Refused) return { code: "refused", message: "The daemon's answer is outside Centurion ADR-0103: " + error.message + "." };
+  if (error instanceof Refused) return { code: "refused", message: "The daemon's answer is not in the shape Explorer expects: " + error.message + "." };
   if (!(error instanceof EngineError) || !["invalid", "not_found", "unavailable"].includes(error.code)) throw error;
   return { code: error.code, reason: reasonOf(error.details), size: sizeOf(error.details), message: error.code };
 }
