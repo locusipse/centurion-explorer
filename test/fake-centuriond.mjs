@@ -1,7 +1,7 @@
 import { appendFileSync, closeSync, openSync, rmSync } from "node:fs";
 import { fakeDaemon } from "./fake-daemon.mjs";
 
-// A stand-in for `centuriond` as Explorer starts it (Explorer ADR 0002): `<program> --database <db> --idle-exit <cooldown>`.
+// A stand-in for `centuriond` as Explorer starts it: `<program> --database <db> --idle-exit <cooldown>`.
 // It takes a lock file as the engine's daemon lock does, and exits at once when another holds it; it serves the fake daemon
 // on `<db>.sock`, with the daemon's own operations; SIGUSR2 makes it retire. Each step is a JSON line in `<db>.events`.
 // FAKE_NEVER_LISTEN keeps it from ever listening; FAKE_DRAIN_MS is how long a retiring daemon keeps its connections.

@@ -13,7 +13,7 @@ import { routes } from "../dist/server.js";
 import { runner } from "./fake-centurion.mjs";
 import { fakeDaemon } from "./fake-daemon.mjs";
 
-// The action route (Explorer ADR 0001; spec, "Acting on a run"): its opt-in, the eval launch's protections, the review
+// The action route: its opt-in, the eval launch's protections, the review
 // step, idempotency through the review page's nonce, per-action visibility, and 405 on every other route.
 
 const runRecord = (id, root = id, parent = null, status = "waiting_user") => ({

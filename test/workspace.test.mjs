@@ -13,8 +13,8 @@ import { forgetSpec, parseHistory, readSpec, ttlMs } from "../dist/spec-data.js"
 import { select, workspacePage } from "../dist/workspace.js";
 import { runner } from "./fake-centurion.mjs";
 
-// Workspace snapshots and the spec record come from Centurion's store through the program, never from the effect log
-// (Centurion ADR-0095 section 3 and ADR-0092 section 9).
+// Workspace snapshots and the spec record come from Centurion's store through the program, never from the effect log,
+// which is not where Centurion keeps that data.
 const sha = (c) => c.repeat(40);
 const changes = {
   base_commit: sha("a"),
@@ -306,7 +306,7 @@ const record = (id, root, parent = null) => ({
   last_event_sequence: 1, created_at: "t", updated_at: "t", input: null, result: null, error: null,
 });
 
-// Spec versions and comment batches (Centurion ADR-0092 section 9): Explorer reads Centurion's store through
+// Spec versions and comment batches: Explorer reads Centurion's store through
 // `centurion annotate history <root> --json`, the contract centurion.spec.v1, and nothing of the effect log.
 const blobOf = (text, hash = "sha1") => {
   const bytes = Buffer.from(text);
@@ -485,7 +485,7 @@ test("nine versions of a conductor are the most, and a root has a bound on versi
   refused(history([chain(10, "a")]), /revision|too many versions/);
 });
 
-test("the bounds of ADR-0092 are enforced", () => {
+test("the bounds of the spec contract are enforced", () => {
   const many = (n, over = {}) => Array.from({ length: n }, (_, i) => comment({ id: "c" + i, ...over }));
   parseHistory(JSON.stringify(history([conductor([version(1, first)], [batch(many(64))])])), "root");
   refused(history([conductor([version(1, first)], [batch(many(65))])]), /comment/);
@@ -533,7 +533,7 @@ test("an unconfigured store, a failed read and an empty record each have their s
   const failed = workspacePage(view([], { spec: { state: "error", message: "Centurion exited with code 2: <b>skew</b>." } }), undefined);
   assert.match(failed, /could not be read from Centurion.{1,6}s store/);
   assert.match(failed, /&lt;b&gt;skew&lt;\/b&gt;/);
-  // ADR-0092 section 9: exit 0 with empty lists is an empty section, not a missing one.
+  // Exit 0 with empty lists is an empty section, not a missing one.
   const none = specPage(history([]));
   assert.match(none, /id="spec-title"/);
   assert.match(none, /holds no spec data for run <span class="mono">root<\/span>/);

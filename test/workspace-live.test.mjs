@@ -10,8 +10,8 @@ import { parseAt, parseFile, parseTree, parseWatchEvent, pathShape } from "../di
 import { fakeDaemon } from "./fake-daemon.mjs";
 import { runner } from "./fake-centurion.mjs";
 
-// The live workspace (EX19, Explorer ADR 0003): the tree, a file and the watch come only from Centurion's three operations on
-// centuriond (Centurion ADR-0103), here a fake daemon that serves them. Explorer never reads the worktree from disk.
+// The live workspace: the tree, a file and the watch come only from Centurion's three operations on
+// centuriond, here a fake daemon that serves them. Explorer never reads the worktree from disk.
 
 const sha = (c, n = 64) => c.repeat(n);
 const at = { revision: 2, conductor_run_id: "cond-a", spec_path: "docs/spec.md", recorded_at_ms: 2_000 };
@@ -313,7 +313,7 @@ test("the live routes take GET only", { timeout: 30000 }, async () => {
   });
 });
 
-test("the answers of ADR-0103 are checked, not repaired", () => {
+test("the answers of the workspace operations are checked, not repaired", () => {
   assert.equal(parseTree(liveTree([entry("a")])).files[0].path, "a");
   assert.equal(parseTree(liveTree([], { state: "no_worktree" })).state, "no_worktree");
   assert.equal(parseTree(versionTree).files.length, 3);

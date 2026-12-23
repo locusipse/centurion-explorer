@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { withExplorer } from "./explorer.mjs";
 
-// Running model turns against a real Centurion (Centurion ADR-0116 section 10, change P-110; ADR-0123, change P-146). The
+// Running model turns against a real Centurion. The
 // daemon runs a one-turn bundle on the vendor `anthropic` against a fake Messages API on 127.0.0.1, named by `[anthropic]
 // base_url` in a scratch Centurion home, with a key that is not a real one. The fake streams a thinking block, then text,
 // and holds the reply; while it holds, the capability writes the turn's progress row to Centurion's store, `centurion turn
