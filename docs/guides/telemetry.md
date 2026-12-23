@@ -2,10 +2,8 @@
 
 Explorer's service sends its own metrics, traces and logs to an
 OpenTelemetry collector, such as the local Grafana stack in the
-organization's infrastructure repository (EX22,
-Explorer ADR 0004,
-change P-82). It follows the engine's rules for when and where telemetry is
-sent (ADR-0104).
+organization's infrastructure repository. It
+follows the engine's rules for when and where telemetry is sent.
 
 ## Turning it on
 
@@ -63,15 +61,15 @@ they were written in.
 
 ## The measurements page
 
-`GET /telemetry` (EX24, Explorer ADR 0004 decision 5) shows the service's own
+`GET /telemetry` shows the service's own
 measurements over the last five minutes, in local mode only; hosted, the page
 does not exist (404). It is GET only and reads nothing from the daemon or a
 telemetry stack: the values are the in-process aggregates of the same
 instruments the service exports, kept whether or not export is on.
 
 **Proposed, pending the owner:** the selection below and the budgets beside
-it. The PRD asks for values "read from the same telemetry"; reading them back
-from the stack is the ADR's open point 1.
+it. The values are meant to come from the same telemetry; whether to read them
+back from the stack is still open.
 
 | Measurement | Shown | Proposed budget |
 |---|---|---|
@@ -91,7 +89,7 @@ from the stack is the ADR's open point 1.
 - A request is counted when its response closes, so an open event stream is
   not in the route table until it closes, and the page's own request is not
   in it.
-- The budgets come from Product Workbench's Explorer load scenario (EX23) at
+- The budgets come from an Explorer load scenario at
   its small and medium sizes on 2026-12-11; large is opt-in and has not run.
   Medium (100 runs of 1,000 events, 10 children each, 5 viewers) gave route
   p95 85.8 ms, peak RSS 112,978,888 bytes and peak event-loop lag 27.8 ms;
