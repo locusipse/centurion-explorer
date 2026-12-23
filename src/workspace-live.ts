@@ -4,24 +4,24 @@ import { EngineError, messages, operations, query } from "./engine.js";
 import { exactly, integer, isRecord, only, refuse, Refused, runId, size } from "./centurion-cli.js";
 import type { Source } from "./hosted.js";
 
-// The live workspace (EX19, Explorer ADR 0003): the file tree, a file's contents, the changes as agents make them, and the
-// workspace at a spec version. All of it comes from Centurion's three operations on `centuriond` (Centurion ADR-0103), called on
+// The live workspace: the file tree, a file's contents, the changes as agents make them, and the
+// workspace at a spec version. All of it comes from Centurion's three operations on `centuriond`, called on
 // the socket Explorer already uses with its configured scope. Explorer never reads the worktree from disk, never reads the
 // engine for it, and runs no git: a path is only ever an argument of an operation, and confinement is the daemon's. Every
-// answer is checked against ADR-0103's shapes and bounds, and refused when it breaks one, never repaired.
+// answer is checked against those operations' shapes and bounds, and refused when it breaks one, never repaired.
 
 export const treeOp = "centurion.workspace.tree";
 export const fileOp = "centurion.workspace.file";
 export const watchOp = "centurion.workspace.watch";
 
-/** Whether the daemon serves the live part: `welcome.ops` lists the tree and the file read (Explorer ADR 0003 section 2). */
+/** Whether the daemon serves the live part: `welcome.ops` lists the tree and the file read. */
 export const liveServed = (ops: readonly string[]) => ops.includes(treeOp) && ops.includes(fileOp);
 
 /** The operations the daemon on the source's socket lists; a daemon that cannot be asked serves no live part. */
 export const servedOps = (source: Source): Promise<string[]> => operations(source.socket, source.scope).catch(() => []);
 
-// ADR-0103 section 3: paths of at most 1,024 bytes (a longer one is cut and marked), at most 10,000 entries, files of at most
-// 1 MiB. The snapshot's diff is at most 32 KiB (ADR-0095).
+// The daemon's bounds: paths of at most 1,024 bytes (a longer one is cut and marked), at most 10,000 entries, files of at most
+// 1 MiB. The snapshot's diff is at most 32 KiB.
 export const maxPathBytes = 1024;
 const maxEntries = 10_000;
 const maxFileBytes = 1024 * 1024;
@@ -32,7 +32,7 @@ const callKey = /^[A-Za-z0-9._-]{1,64}$/;
 const kinds = new Set(["file", "symlink", "missing"]);
 const changes = new Set(["A", "M", "D", "T", "?"]);
 
-/** The reasons ADR-0103 gives a refused path; each is a note on the page, not an error page (Explorer ADR 0003 section 5). */
+/** The reasons the daemon gives for a refused path; each is a note on the page, not an error page. */
 export const pathReasons = ["path_refused", "outside_worktree", "target_refused", "not_a_file", "too_large"] as const;
 export type PathReason = (typeof pathReasons)[number];
 
@@ -95,7 +95,7 @@ export interface Contents {
   text?: string;
 }
 
-/** One file, live or at a spec version, with the state the daemon gives it (Centurion ADR-0103 sections 3 and 4). */
+/** One file, live or at a spec version, with the state the daemon gives it. */
 export type WorkspaceFile =
   | ({ state: "live"; path: string; path_truncated?: true } & Contents)
   | ({ state: "exact"; source: "spec_version" | "git"; path: string; path_truncated?: true; at: VersionInfo } & Contents)
@@ -108,7 +108,7 @@ export type WatchChange =
   | { type: "removed"; path: string; path_truncated?: true };
 export type WatchEvent = ({ type: "tree" } & LiveTree) | WatchChange;
 
-/** A path from the query, checked for shape only (Explorer ADR 0003 section 3): not empty, at most 1,024 bytes, no NUL. */
+/** A path from the query, checked for shape only: not empty, at most 1,024 bytes, no NUL. */
 export const pathShape = (path: string | null): path is string =>
   path !== null && path !== "" && size(path) <= maxPathBytes && !path.includes("\0");
 
@@ -124,7 +124,7 @@ export function parseAt(value: string | null): At | undefined {
 
 export const atQuery = (at: At) => at.conductor + ":" + at.revision;
 
-/** The `at` argument of an operation: always with the conductor, so `conductor_required` cannot occur (ADR 0003 section 4). */
+/** The `at` argument of an operation: always with the conductor, so `conductor_required` cannot occur. */
 const atArgument = (at: At) => ({ revision: at.revision, conductor_run_id: at.conductor });
 
 const count = (n: unknown): n is number => integer(n, 0, Number.MAX_SAFE_INTEGER);
@@ -228,7 +228,7 @@ function parseContents(value: Record<string, unknown>): Contents {
   return { bytes, sha256, encoding };
 }
 
-/** Checks an answer of `centurion.workspace.file`. Anything outside ADR-0103's shapes throws `Refused`. */
+/** Checks an answer of `centurion.workspace.file`. Anything outside the operation's shapes throws `Refused`. */
 export function parseFile(value: unknown, at: boolean): WorkspaceFile {
   if (!isRecord(value)) return refuse("the file is not an object");
   const named = parsePath(value);
@@ -260,7 +260,7 @@ export function parseFile(value: unknown, at: boolean): WorkspaceFile {
   return refuse("the file's state is unknown");
 }
 
-/** Checks one event of `centurion.workspace.watch`. Anything outside ADR-0103 section 5 throws `Refused`. */
+/** Checks one event of `centurion.workspace.watch`. Anything outside the watch's event shapes throws `Refused`. */
 export function parseWatchEvent(value: unknown): WatchEvent {
   if (!isRecord(value)) return refuse("an event is not an object");
   const { type } = value;

@@ -43,7 +43,7 @@ interface RecordedCommand {
   exit_code: number | null;
   status: string;
 }
-// The commands an agent call recorded (ADR-0107 section 6): each one's text, status and exit code.
+// The commands an agent call recorded: each one's text, status and exit code.
 function recordedCommands(call: Effect) {
   const output = call.output as Record<string, unknown> | null | undefined;
   if (call.capability !== "agent.run" || !output || typeof output !== "object")
@@ -101,7 +101,7 @@ interface RecordedTool {
   target?: string;
   status: string;
 }
-// The tool uses an agent call recorded other than Bash (Centurion ADR-0120 section 2): each one's tool, target and status.
+// The tool uses an agent call recorded other than Bash: each one's tool, target and status.
 function Tools({ call }: { call: Effect }) {
   const output = call.output as Record<string, unknown> | null | undefined;
   if (call.capability !== "agent.run" || !output || typeof output !== "object" || !Array.isArray(output.tools)) return null;
@@ -130,11 +130,11 @@ function Tools({ call }: { call: Effect }) {
     </section>
   );
 }
-/** True for a model turn whose call has not ended: its progress is shown under it while it runs (Centurion ADR-0123). */
+/** True for a model turn whose call has not ended: its progress is shown under it while it runs. */
 export function isRunningTurn(call: Effect) {
   return isModelCall(call) && call.finished_at_ms === undefined;
 }
-// A running turn's text, tool uses and usage, which /turn-live.js fills from `<run>/turns` once a second (change P-146).
+// A running turn's text, tool uses and usage, which /turn-live.js fills from `<run>/turns` once a second.
 function LiveTurn({ run, call }: { run: string; call: Effect }) {
   if (!isRunningTurn(call)) return null;
   return (

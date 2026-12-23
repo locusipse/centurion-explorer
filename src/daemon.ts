@@ -7,7 +7,7 @@ import { EngineError, outcomeOf } from "./engine.js";
 import { telemetry } from "./telemetry.js";
 
 /**
- * Explorer starts and holds `centuriond` (Explorer ADR 0002, applying engine ADR-0026 to a client that does not link the
+ * Explorer starts and holds `centuriond` (the engine's on-demand daemon, followed by a client that does not link the
  * engine's client module). With `EXPLORER_DAEMON_COMMAND` set, in local mode only, a request that finds no daemon on the
  * socket runs the command detached with `--idle-exit` and waits for `welcome`; while at least one browser connection is open
  * (an HTTP request in flight or a server-sent event stream), one socket connection holds the daemon with `daemon.hold`. It
@@ -23,9 +23,9 @@ export interface DaemonSettings {
   socket: string;
   /** The scope of the holding connection's handshake (`EXPLORER_SCOPE`). */
   scope: string;
-  /** The daemon's cooldown, passed as `--idle-exit` (default `5m`, ADR-0026). */
+  /** The daemon's cooldown, passed as `--idle-exit` (default `5m`). */
   idleExit: string;
-  /** How long to wait for `welcome` after starting (default 10 s, ADR-0026). */
+  /** How long to wait for `welcome` after starting (default 10 s). */
   waitMs: number;
 }
 
@@ -160,7 +160,7 @@ class Link {
     else waiter.resolve(msg.result);
   }
 
-  /** Sends one request, measured as `explorer.socket.duration` by operation and outcome (Explorer ADR 0004 section 2). */
+  /** Sends one request, measured as `explorer.socket.duration` by operation and outcome. */
   request<T>(op: "daemon.hold" | "daemon.release", args: object): Promise<T> {
     if (this.isClosed) return Promise.reject(new Error("Daemon disconnected"));
     const id = this.next++;
@@ -186,13 +186,13 @@ class Link {
   }
 }
 
-/** Options for tests: how often the hold's reason may change (ADR 0002 section 2: at most once per 30 seconds). */
+/** Options for tests: how often the hold's reason may change (by default at most once per 30 seconds). */
 export interface KeeperOptions {
   reasonEveryMs?: number;
 }
 
 /**
- * Starts the daemon on demand and holds it while Explorer has open browser connections (Explorer ADR 0002). `enter` counts a
+ * Starts the daemon on demand and holds it while Explorer has open browser connections. `enter` counts a
  * connection and resolves once a daemon answers and is held; `leave` uncounts it, and at zero the hold is released and its
  * connection closed. All changes to the hold run one at a time.
  */
@@ -255,7 +255,7 @@ export class DaemonKeeper {
       if (this.link?.isClosed && !this.link.going) this.link = undefined;
       if (this.count > 0) {
         if (this.link?.going) {
-          // ADR 0002 section 3: wait until the going daemon exits (past ADR-0026's 10-second drain), then start the next.
+          // Wait until the going daemon exits (past its 10-second drain), then start the next.
           await this.link.gone(15000);
           this.link = undefined;
           continue;

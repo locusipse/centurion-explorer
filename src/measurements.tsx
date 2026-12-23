@@ -2,10 +2,10 @@ import { layout } from "./pages.js";
 import type { Measurements } from "./telemetry.js";
 
 /**
- * The measurements page (EX24, Explorer ADR 0004 decision 5): the service's own aggregates over the last five minutes of the
+ * The measurements page: the service's own aggregates over the last five minutes of the
  * instruments it exports, shown whether or not export is on. The selection and the budgets are proposed, pending the owner.
  *
- * The budgets are proposed from Product Workbench's load scenario (EX23) at its small and medium sizes on 2026-12-11 (large
+ * The budgets are proposed from a load scenario at its small and medium sizes on 2026-12-11 (large
  * is opt-in and was not run). Medium (100 runs of 1,000 events, 10 children each, 5 viewers) gave route p95 85.8 ms, peak
  * RSS 112,978,888 bytes and peak event-loop lag 27.8 ms; small gave 6.0 ms, 83,811,480 bytes and 15.0 ms. Each budget is
  * about three times medium, rounded to an exported bucket bound or to a power of two. They are shown, never enforced.

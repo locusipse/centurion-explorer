@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
 
 // How Explorer reads what Centurion keeps in its own store: it runs the `centurion` program and reads one JSON contract
-// from its output. Explorer reads no SQL, no store file and no effect log for it (Centurion ADR-0092 section 6 and ADR-0094).
+// from its output. Explorer reads no SQL, no store file and no effect log for it: what Centurion
+// records about a run is its application data, and the program's contract is how another program reads it.
 // This module owns the child process; each data module (spec-data, gates-data, workspace-data) owns its contract and its
 // bounds. An output that breaks a contract is refused with `Refused` and never repaired.
 

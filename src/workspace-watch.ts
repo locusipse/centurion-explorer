@@ -1,5 +1,5 @@
 import { active, onActivityChange } from "./activity-window.js";
-// The live file tree of a run's workspace (Explorer ADR 0003): the page's server sends the tree `centurion.workspace.tree`
+// The live file tree of a run's workspace: the page's server sends the tree `centurion.workspace.tree`
 // gave, and this script keeps it current from `/runs/:id/workspace/events`, the server's bridge of `centurion.workspace.watch`.
 // The first event of each connection is the whole tree, so a reconnect (the daemon retired and came back) starts over and
 // misses nothing. Every path came from an agent's files and is put on the page with textContent, never as markup.

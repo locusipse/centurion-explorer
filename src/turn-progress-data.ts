@@ -1,8 +1,8 @@
-// The model turns of a run tree that are running now (Centurion ADR-0116 section 10, change P-110; ADR-0123, change
-// P-146). While a turn runs, Centurion writes one progress row for it to its store at most once a second and deletes it
+// The model turns of a run tree that are running now.
+// While a turn runs, Centurion writes one progress row for it to its store at most once a second and deletes it
 // when the turn ends. Explorer reads the rows only through `centurion turn progress <root> --json`: never the effect log,
 // the store file or the engine. `centurion.turn_progress.v2` adds what the turn shows so far: its vendor, the last 4 KiB
-// of its text, its tool uses with their targets and its usage. A Centurion from before P-146 prints v1, whose rows are
+// of its text, its tool uses with their targets and its usage. An older Centurion prints v1, whose rows are
 // `anthropic` turns with no content.
 import { exactly, integer, isRecord, oneLine, readCli, refuse, runId, type CliConfig, type CliRead } from "./centurion-cli.js";
 

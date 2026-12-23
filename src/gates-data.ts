@@ -4,7 +4,7 @@ import { joinGates, type Gate, type GatesView, type Held, type Pending } from ".
 import type { Source } from "./hosted.js";
 
 // What Explorer shows of a gate comes from Centurion's store: `centurion gate list <root> --json --recorded`, the contract
-// `centurion.gates.v1` (Centurion ADR-0094). The mode reads the store alone, with no engine database or daemon. The engine
+// `centurion.gates.v1`. The mode reads the store alone, with no engine database or daemon. The engine
 // supplies only what it alone knows: whether a question is pending, and its id. Nothing is read out of a prompt.
 
 /** A gate as the store lists it. */
@@ -14,7 +14,7 @@ export interface RecordedGate extends Gate {
   settlement?: { decision: string; reason?: string; by?: string; settled_at_ms: number };
 }
 
-// The store's own bounds (Centurion ADR-0094 and migration 0003): at most 8 answers of 32 bytes, a summary of 16 KiB, a name of 64.
+// The store's own bounds: at most 8 answers of 32 bytes, a summary of 16 KiB, a name of 64.
 const maxGates = 256;
 const maxSummary = 16 * 1024;
 const maxAnswers = 8;

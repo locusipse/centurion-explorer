@@ -1,4 +1,4 @@
-// One line per activity of a run, from its recorded calls (change P-123): what an activity ran, how it ended, how long it took
+// One line per activity of a run, from its recorded calls: what an activity ran, how it ended, how long it took
 // and what it cost. The run page shows the line beside the activity's events, so a person sees what ran without opening the
 // activity logs. A line is plain text: the page renders it as text, never as markup.
 import type { Effect } from "./logs.js";
@@ -13,7 +13,7 @@ export interface Step {
   started_at_ms: number;
   /** When its last call finished, when every call has. */
   finished_at_ms?: number;
-  /** The link to the span of the call the line describes, when a trace URL is configured (change P-126). */
+  /** The link to the span of the call the line describes, when a trace URL is configured. */
   trace_url?: string;
 }
 
@@ -57,8 +57,8 @@ function agentLine(call: Effect) {
     text(output.model) ?? text(input.model) ?? "", text(input.effort) ?? ""].filter(Boolean);
   const outcome = text(output.outcome);
   const cost = number(output.cost_usd);
-  // The tool uses the vendor refused, which is why a call ends blocked, each with its target when the result names one
-  // (Centurion ADR-0119): "Write /tmp/x".
+  // The tool uses the vendor refused, which is why a call ends blocked, each with its target when the result names one:
+  // "Write /tmp/x".
   const denied = Array.isArray(output.permission_denials)
     ? [...new Set(output.permission_denials.map((item) => {
       const tool = text(record(item).tool_name), target = text(record(item).target);

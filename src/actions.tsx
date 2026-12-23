@@ -10,15 +10,15 @@ import type { Source } from "./hosted.js";
 import { layout } from "./pages.js";
 import { readSpec, specLines, type Kind, type SpecVersion } from "./spec-data.js";
 
-// The action route (Explorer ADR 0001): `GET /runs/:id/actions` is the review step and `POST /runs/:id/actions` the action.
+// The action route: `GET /runs/:id/actions` is the review step and `POST /runs/:id/actions` the action.
 // It exists only locally with EXPLORER_ACTIONS=1, never hosted, and only for an operation `centuriond` lists in `welcome.ops`.
-// Explorer acts as its configured scope; `centuriond` resolves it to a person actor, checks the grant and records the action
-// (Centurion ADR-0101, ADR-0102). Explorer only decides what to offer. This module is the only one that sends a mutation.
+// Explorer acts as its configured scope; `centuriond` resolves it to a person actor, checks the grant and records the action.
+// Explorer only decides what to offer. This module is the only one that sends a mutation.
 
 /** The actions of the route, as the form names them. */
 export type Action = "gate.answer" | "steer" | "spec.send" | "spec.ready";
 
-/** The `centuriond` operation each action calls (Centurion ADR-0102 section 1). */
+/** The `centuriond` operation each action calls. */
 export const operationOf: Record<Action, MutationOp> = {
   "gate.answer": "centurion.gate.answer",
   steer: "centurion.steer",
@@ -31,9 +31,9 @@ const offered: ReadonlySet<string> = new Set<Action>(["gate.answer", "steer", "s
 
 /** The form limit of the eval launch, which the route reuses for every action but a batch. */
 export const formLimit = 16 * 1024;
-/** A batch's form limit: enough for a 60 KiB batch URL-encoded (Explorer ADR 0001 section 3). */
+/** A batch's form limit: enough for a 60 KiB batch URL-encoded. */
 export const batchFormLimit = 192 * 1024;
-/** The most comments in a batch, and the most bytes of its canonical form (Centurion ADR-0092 section 5). */
+/** The most comments in a batch, and the most bytes of its canonical form, as Centurion bounds them. */
 export const maxBatchComments = 64;
 export const maxBatchBytes = 60 * 1024;
 const maxCommentText = 2048;
@@ -96,7 +96,7 @@ export const gateOffer: readonly [string, MutationOp][] = [
 export const specOffer: readonly [string, MutationOp][] = [["comment", "centurion.spec.send"], ["ready", "centurion.spec.ready"]];
 
 /**
- * The grants a page offers a form for (spec, "Per-action visibility"): those of @p offer that Explorer's actor holds and whose
+ * The grants a page offers a form for, each action judged on its own: those of @p offer that Explorer's actor holds and whose
  * operation `centuriond` lists in `welcome.ops`. Call it only when the route exists. The review page and the POST check all of
  * it again; this decides only what is shown.
  */
@@ -109,7 +109,7 @@ export async function offeredGrants(source: Source, offer: readonly [string, Mut
 
 /**
  * A request the route turns down before it calls `centuriond`. A batch refused for what `centuriond` would refuse carries the
- * code and reason it would give (Explorer ADR 0001 section 3).
+ * code and reason it would give.
  */
 class Refusal extends Error {
   constructor(readonly status: number, message: string, readonly code?: string, readonly reason?: string) {
@@ -126,7 +126,7 @@ export interface Draft {
   replacement?: string;
 }
 
-/** One comment as `centurion.spec.send` takes it (Centurion ADR-0102 section 1), in the store's key order. */
+/** One comment as `centurion.spec.send` takes it, in the store's key order. */
 export interface SentComment {
   id: string;
   kind: Kind;
@@ -140,7 +140,7 @@ const invalidBatch = (message: string) => new Refusal(400, message, "invalid", "
 
 /**
  * Reads the drafts of a batch from the form's `comments` field: a JSON array of `{kind, start, end, text, replacement?}`, at
- * most 64, each within the bounds of Centurion ADR-0092 section 5. Nothing is repaired.
+ * most 64, each within Centurion's bounds for a comment. Nothing is repaired.
  */
 export function parseDrafts(field: string): Draft[] {
   let value: unknown;

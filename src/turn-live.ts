@@ -1,5 +1,5 @@
 import { scheduleRead } from "./activity-window.js";
-// A running model turn under its call on the activity logs page (Centurion ADR-0123, change P-146): polls `<run>/turns`
+// A running model turn under its call on the activity logs page: polls `<run>/turns`
 // once a second and shows the turn's text so far (never its thinking), its tool uses with their targets and its usage.
 // When the turn's row is gone the turn has ended, and the page says to refresh for the finished call.
 interface Tool {
