@@ -4,6 +4,14 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+## v0.3.1 (2026-12-23)
+
+- Released under the MIT licence, with a contribution guide and public
+  installation notes. Two messages on the pages no longer cite internal
+  decision numbers. Explorer's `package.json` now carries the released version.
+
+## v0.3.0 (2026-12-21)
+
 - Explorer opens in the D3 workspace. History, bundles, recordings and other
   tools share its navigation. Existing graph and `/prototype` links still work.
   The separate dashboard, React Flow renderer and UI toggle have been removed.
