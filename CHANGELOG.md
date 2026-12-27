@@ -4,6 +4,9 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- The workspace page of a run with no snapshot says that files a workflow writes
+  appear there as changed files.
+
 ## v0.3.1 (2026-12-23)
 
 - Released under the MIT licence, with a contribution guide and public

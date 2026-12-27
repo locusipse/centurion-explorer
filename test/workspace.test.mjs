@@ -130,7 +130,7 @@ test("with no snapshot the page says how one is recorded, and a store not config
   const empty = page([]);
   assert.match(empty, /No snapshot recorded yet/);
   assert.match(empty, /wf\.changes/);
-  assert.match(empty, /Specs and the plan appear here as changed files/);
+  assert.match(empty, /Files a workflow writes appear here as changed files/);
   const none = workspacePage({ run: "root", root: "root", snapshots: { state: "unconfigured" } }, undefined);
   assert.match(none, /Snapshots come from Centurion(?:'|&#x27;)s store and are not configured/);
   assert.match(none, /EXPLORER_CENTURION_STORE/);

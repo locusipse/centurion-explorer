@@ -44,7 +44,7 @@ export function duration(ms: number) {
 
 const usd = (value: number) => "$" + (value < 0.01 ? value.toFixed(4) : value.toFixed(2));
 
-/** The stage tag a delivery prompt starts with, such as `build` from `[stage:build]`. */
+/** The stage tag an agent prompt may start with, such as `build` from `[stage:build]`. */
 function stage(prompt: string | undefined) {
   const match = prompt === undefined ? null : /^\[stage:([a-z][a-z0-9-]{0,31})\]/.exec(prompt);
   return match?.[1];
