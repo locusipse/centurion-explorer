@@ -731,8 +731,7 @@ export function workspacePage(view: WorkspaceView, chosen: Entry | undefined, of
           <h2>No snapshot recorded yet</h2>
           <p>
             Centurion's store holds no workspace snapshot for run <span className="mono">{view.root}</span>. A workflow records
-            one with <code>wf.changes</code>, before each gate. Specs and the plan appear here as changed files once the
-            delivery conductor writes them.
+            one with <code>wf.changes</code>, before each gate. Files a workflow writes appear here as changed files.
           </p>
         </section>
       )}

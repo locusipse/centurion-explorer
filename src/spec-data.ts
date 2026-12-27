@@ -106,8 +106,8 @@ const maxComments = 64;
 const maxBatches = 64;
 /**
  * Explorer's own ceiling, not the contract's: Centurion bounds `annotate history` per conductor and per root but not in total,
- * and says a reader sets its own ceiling and treats an overflow as an error. More conductors than batches is not a record the
- * delivery chain makes, and the bound keeps the page and the output buffer finite.
+ * and says a reader sets its own ceiling and treats an overflow as an error. The ceiling on conductors is that of batches, so
+ * the page and the output buffer stay finite.
  */
 const maxConductors = 64;
 /** A conductor records at most 9 versions: version 1 and one per revision, with `max_revisions` at most 8. */
