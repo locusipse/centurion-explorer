@@ -42,6 +42,13 @@ EXPLORER_SOCKET=/absolute/path/to/workflows.db.sock npm start
 Open http://127.0.0.1:4317/. The [local setup guide](docs/guides/run-locally.md)
 covers scopes, ports and each page.
 
+## Licences
+
+`npm run build` writes `dist/THIRD-PARTY-NOTICES.txt`, the licences of the
+third-party code and fonts in the bundles; it goes with `dist/` wherever that is
+distributed. The build stops for a package with no licence file. The packages
+the server loads from `node_modules` carry their own licence files.
+
 ## Documentation
 
 | Document | What it covers |

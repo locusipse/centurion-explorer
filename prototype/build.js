@@ -1,5 +1,6 @@
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { buildViewer } from "@locusipse/ui-framework/build";
+import { writeNotices } from "./notices.js";
 
 await buildViewer({
   entry: "app.js",
@@ -22,3 +23,4 @@ writeFileSync(
   "../dist/workspace-fonts.css",
   html.match(/<style>(@font-face[^<]+?)body\{margin:0\}/)[1],
 );
+await writeNotices("../dist");
