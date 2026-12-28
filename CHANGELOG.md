@@ -4,6 +4,8 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+## v0.3.2 (YYYY-MM-DD)
+
 - The build writes `dist/THIRD-PARTY-NOTICES.txt`, the licences of the
   third-party code and fonts in its bundles.
 - The workspace page of a run with no snapshot says that files a workflow writes
