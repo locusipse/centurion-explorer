@@ -4,7 +4,7 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
-## v0.3.2 (YYYY-MM-DD)
+## v0.3.2 (2026-12-28)
 
 - The build writes `dist/THIRD-PARTY-NOTICES.txt`, the licences of the
   third-party code and fonts in its bundles.
