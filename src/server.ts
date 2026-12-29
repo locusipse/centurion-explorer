@@ -896,5 +896,15 @@ if (main) {
     console.log("Centurion Explorer stopped.");
     void Promise.allSettled([daemon?.close(), telemetry.stop()]);
   });
+  // The default port, 4317, is also the one a trace collector listens on by default: say what to change, not a stack trace.
+  server.once("error", (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EADDRINUSE") throw error;
+    console.error("Port " + port + " on 127.0.0.1 is already in use. Set PORT to another port.");
+    process.exitCode = 1;
+    // Closing also removes the control socket; what else is still open must not keep the process.
+    server.close();
+    void Promise.race([Promise.allSettled([daemon?.close(), telemetry.stop()]), new Promise((resolve) => setTimeout(resolve, 1000))])
+      .finally(() => process.exit());
+  });
   server.listen(port, "127.0.0.1", () => console.log("Centurion Explorer at " + origin + "/"));
 }
