@@ -33,6 +33,8 @@ export async function fakeDaemon(path, state) {
   let nextHold = 1;
   const server = createServer((socket) => {
     connections.add(socket);
+    // A client that leaves while the fake writes to it is EPIPE: the socket closes, and the fake goes on.
+    socket.on("error", () => {});
     socket.on("close", () => {
       connections.delete(socket);
       for (let i = holds.length - 1; i >= 0; i--) if (holds[i].socket === socket) holds.splice(i, 1);
