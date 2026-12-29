@@ -1,0 +1,5 @@
+{"schema_version": 1, "cases": [
+  {"name": "one check fails and a second pass verifies", "input": {}},
+  {"name": "launch rejected, which the script does not act on", "input": {}, "gates": {"launch-review": "reject"}},
+  {"name": "findings rejected, which the script does not act on", "input": {}, "gates": {"review-findings": "reject"}}
+]}

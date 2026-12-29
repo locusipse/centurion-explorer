@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { withExplorer } from "../acceptance/explorer.mjs";
+import { manifest } from "../manifest.mjs";
 
 const execute = promisify(execFile);
 const host = process.env.CENTURION_BIN;
@@ -500,8 +501,7 @@ wf.agent("live-file ok-text", LIMITS)
 return wf.finish({ first = first.revision, second = second.revision, third = third.revision })
 `;
 
-const liveManifest = (repository) => ({
-  schema_version: 1,
+const liveManifest = (repository) => manifest({
   name: "workflow-live",
   version: 1,
   entry: "main.lua",
@@ -509,7 +509,7 @@ const liveManifest = (repository) => ({
   engine_version: "lua-5.5-v11",
   input_contract: { schema_version: 1, additional_properties: true, required: { mode: "string" } },
   authorized_principals: ["local"],
-  grants: [
+  needs: [
     {
       capability: "agent.run",
       limits: {

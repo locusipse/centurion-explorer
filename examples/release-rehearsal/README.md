@@ -2,6 +2,8 @@
 
 The [video](https://github.com/locusipse/centurion-explorer/pull/27) follows one parent and four owned child runs. The first pair checks a schema and links. The links fixture fails deliberately. The parent collects both outcomes, asks for approval, and starts a second pair of checks that both pass.
 
+The bundles use the manifest form of `"schema_version": 2`, so they need an engine that reads it; an earlier one refuses them, the published Centurion 0.4.0 among them, which has no `workflow rehearse` either. Each folder has a `rehearsal.json`, with which `centurion workflow rehearse <folder>` walks the bundle without running anything.
+
 From the Explorer checkout, install the bundles into a fresh local database. Keep the daemon running in the first terminal.
 
 ```sh

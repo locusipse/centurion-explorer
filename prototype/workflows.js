@@ -159,10 +159,12 @@ async function definition(
     const select = (label, id, idValue) =>
       `<label>${label} <select data-field="${id}">${installed.map((v) => `<option value="${v.version}" ${left && v.version === Number(id === "left" ? version : left) ? "disabled" : ""} ${v.version === Number(idValue) ? "selected" : ""}>v${v.version}</option>`).join("")}</select></label>`;
     const key = (f) => (f.module ? "module:" + f.module : f.id);
+    // A version without a manifest answers with its input contract.
+    const shown = left ? data.selected : key(data.selected);
     const files = data.files
       .map(
         (f) =>
-          `<button class="border" data-file="${esc(key(f))}" aria-pressed="${key(f) === current}">${esc(f.label)}${f.status ? ` <small>${esc(f.status)}</small>` : ""}</button>`,
+          `<button class="border" data-file="${esc(key(f))}" aria-pressed="${key(f) === shown}">${esc(f.label)}${f.status ? ` <small>${esc(f.status)}</small>` : ""}</button>`,
       )
       .join("");
     const sourceButton = (v) =>

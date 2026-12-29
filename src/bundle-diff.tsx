@@ -7,9 +7,10 @@ import { highlighted } from "./syntax.js";
 
 type FileState = "Changed" | "Added" | "Removed" | "Unchanged";
 
-function canonicalContract(contract: unknown) {
+/** JSON with the keys of every object sorted, so that only what differs in meaning differs in text. */
+function canonical(value: unknown) {
   return JSON.stringify(
-    contract,
+    value,
     (_key, value) =>
       value && typeof value === "object" && !Array.isArray(value)
         ? Object.fromEntries(
@@ -72,14 +73,14 @@ export async function comparisonData(
   if (versions.length < 2) return null;
   const mode = params.get("view") ?? "split";
   if (mode !== "split" && mode !== "unified") throw missing();
-  const selected = params.get("file") ?? "entry";
+  let selected = params.get("file") ?? "entry";
   const read = (version: number, module?: string) =>
     query<BundleSource>(socket, scope, "bundle.get", { name, version, module });
   const [a, b] = await Promise.all([read(left), read(right)]);
-  const contracts = [
-    canonicalContract(a.input_contract),
-    canonicalContract(b.input_contract),
-  ];
+  const contracts = [canonical(a.input_contract), canonical(b.input_contract)];
+  const manifests = [a, b].map((each) => (each.manifest ? canonical(each.manifest) + "\n" : ""));
+  const manifested = manifests.some(Boolean);
+  if (selected === "manifest" && !manifested) selected = "contract";
   const state = (same: boolean): FileState => (same ? "Unchanged" : "Changed");
   const files: { id: string; label: string; status: FileState }[] = [
     {
@@ -93,8 +94,15 @@ export async function comparisonData(
       status: state(contracts[0] === contracts[1]),
     },
   ];
-  let before = selected === "contract" ? contracts[0] : a.source;
-  let after = selected === "contract" ? contracts[1] : b.source;
+  if (manifested)
+    files.push({
+      id: "manifest",
+      label: "Manifest",
+      status: !manifests[0] ? "Added" : !manifests[1] ? "Removed" : state(manifests[0] === manifests[1]),
+    });
+  const json = selected === "contract" ? contracts : selected === "manifest" ? manifests : undefined;
+  let before = json ? json[0] : a.source;
+  let after = json ? json[1] : b.source;
   const oldModules = new Set(a.modules),
     newModules = new Set(b.modules);
   for (const module of [...new Set([...a.modules, ...b.modules])].sort()) {
@@ -118,7 +126,7 @@ export async function comparisonData(
   const file = files.find((f) => f.id === selected);
   if (!file) throw missing();
   const rows = rowsFor(before, after, mode);
-  const language = selected === "contract" ? "json" : "lua";
+  const language = json ? "json" : "lua";
   return { versions, left, right, mode, selected, files, file, rows, language } as const;
 }
 

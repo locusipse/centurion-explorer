@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { query } from "../../dist/engine.js";
+import { manifest } from "../manifest.mjs";
 import { withExplorer } from "./explorer.mjs";
 
 // Root → report → check. The immediate parent differs from the root, so a
@@ -16,9 +17,9 @@ async function installBundles({ dir, cli }) {
     await mkdir(bundle);
     await writeFile(
       join(bundle, "bundle.json"),
-      JSON.stringify({
-        schema_version: 1,
+      JSON.stringify(manifest({
         name,
+        children: name === "report" ? ["check@1"] : [],
         version: 1,
         entry: "main.lua",
         lua_version: "5.5",
@@ -29,7 +30,7 @@ async function installBundles({ dir, cli }) {
           additional_properties: false,
           required: {},
         },
-      }),
+      })),
     );
     await writeFile(join(bundle, "main.lua"), lua);
     await cli("bundle", "install", bundle);

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { manifest } from "../manifest.mjs";
 import { withExplorer } from "./explorer.mjs";
 
+const ordered = (kept, fields) => (kept ? fields : Object.fromEntries(Object.entries(fields).reverse()));
 async function install({ dir, cli }) {
   for (const version of [1, 2, 3]) {
     const root = join(dir, "release-gate-" + version);
@@ -11,8 +13,9 @@ async function install({ dir, cli }) {
     const first = version === 1;
     await writeFile(
       join(root, "bundle.json"),
-      JSON.stringify({
-        schema_version: 1,
+      // Every member after version 1 is written in the opposite order, so only what differs in meaning differs.
+      JSON.stringify(ordered(first, manifest({
+        options: { minimum: { default: first ? 80 : 90, min: 50, max: 100 } },
         name: "release-gate",
         version,
         entry: "gate.lua",
@@ -22,10 +25,9 @@ async function install({ dir, cli }) {
         input_contract: {
           schema_version: 1,
           additional_properties: false,
-          required: { score: "number" },
-          optional: first ? {} : { reviewer: "string" },
+          required: { score: first ? "number" : "any" },
         },
-      }),
+      }))),
     );
     await writeFile(
       join(root, "gate.lua"),
@@ -83,6 +85,7 @@ test(
       for (const label of [
         "Entry scriptChanged",
         "Input contractChanged",
+        "ManifestChanged",
         "auditAdded",
         "legacyRemoved",
         "rulesUnchanged",
@@ -111,9 +114,22 @@ test(
       await click(file("contract"));
       assert.match(
         await page.$eval(".line-diff", (n) => n.textContent),
-        /reviewer/,
+        /"any"/,
       );
       await page.waitForSelector(".hljs-attr");
+      await click(file("manifest"));
+      // The keys are in a fixed order on both sides, so the unchanged members give no lines although they were written apart.
+      const removed = await page.$$eval(".line-diff .del code", (all) => all.map((n) => n.textContent.trim()));
+      assert.ok(removed.includes('"default": 80,') && removed.includes('"version": 1'), removed.join("\n"));
+      assert.ok(!removed.some((line) => /"(purpose|schema_version|effects|min|max)"/.test(line)), removed.join("\n"));
+      await page.goto(origin + "/bundles/release-gate/2?file=manifest");
+      assert.match(await page.$eval(".file-pane", (n) => n.textContent), /"options"/);
+      // The workspace view shows the same file.
+      await page.goto(origin + "/#view=Workflows&name=release-gate&version=2&file=manifest");
+      await page.waitForSelector('pierce/button[data-file="manifest"][aria-pressed="true"]');
+      const preview = await page.waitForSelector("pierce/.definition .preview");
+      await page.waitForFunction((element) => element.textContent.includes('"options"'), {}, preview);
+      await page.goto(base + "?left=1&right=2&view=unified");
       await click(file("audit"));
       assert.equal(await page.$(".del"), null);
       await click(file("legacy"));

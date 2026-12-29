@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { withExplorer } from "./explorer.mjs";
+import { manifest } from "../manifest.mjs";
 
 const entry = [
   'local review = require("checks.release")',
@@ -133,8 +134,7 @@ test(
           await mkdir(join(root, "checks"), { recursive: true });
           await writeFile(
             join(root, "bundle.json"),
-            JSON.stringify({
-              schema_version: 1,
+            JSON.stringify(manifest({
               name,
               version: 1,
               entry: "workflow.lua",
@@ -146,7 +146,7 @@ test(
                 required: { channel: "string" },
               },
               authorized_principals: [user],
-            }),
+            })),
           );
           await writeFile(join(root, "workflow.lua"), entry);
           await writeFile(join(root, "checks", "release.lua"), moduleSource);
@@ -154,9 +154,9 @@ test(
           if (name === "release-review") {
             const next = join(dir, "release-review-2");
             await rename(root, next);
-            const manifest = JSON.parse(await readFile(join(next, "bundle.json"), "utf8"));
-            manifest.version = 2;
-            await writeFile(join(next, "bundle.json"), JSON.stringify(manifest));
+            const installed = JSON.parse(await readFile(join(next, "bundle.json"), "utf8"));
+            installed.version = 2;
+            await writeFile(join(next, "bundle.json"), JSON.stringify(installed));
             await writeFile(join(next, "workflow.lua"), 'workflow.complete("{}")');
           } else {
             await rm(root, { recursive: true });
