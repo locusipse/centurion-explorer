@@ -4,6 +4,8 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+## v0.3.3 (2026-12-29)
+
 - With Centurion 0.4.0 no gate was shown: its gate list names each gate's kind
   and each answer's actor, which Explorer refused. A question gate now shows the `centurion gate answer`
   commands for its choices, and one that asks for text says so in **Decisions**.
