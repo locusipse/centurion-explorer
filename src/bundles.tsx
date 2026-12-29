@@ -14,6 +14,8 @@ export interface BundleSource extends Bundle {
   source: string;
   sha256: string;
   modules: string[];
+  /** The stored manifest; null for a bundle installed in the earlier form, absent from a daemon that does not give it. */
+  manifest?: Record<string, unknown> | null;
   lua_version: string;
   engine_version: string;
 }
@@ -110,7 +112,7 @@ export async function bundleFile(
   module: string | null,
 ) {
   if (
-    !["entry", "module", "contract", "metadata"].includes(file) ||
+    !["entry", "module", "contract", "manifest", "metadata"].includes(file) ||
     (file === "module" ? !module : module !== null)
   )
     throw new EngineError("not_found", "Unknown bundle file");
@@ -141,8 +143,11 @@ export async function bundleFile(
       language: "Lua",
     })),
     { id: "contract", label: "Input contract", language: "JSON" },
+    ...(frozen?.manifest ? [{ id: "manifest", label: "Manifest", language: "JSON" }] : []),
     { id: "metadata", label: "Bundle metadata", language: "JSON" },
   ];
+  // A link to the manifest of a bundle that has none shows its input contract.
+  if (file === "manifest" && !frozen?.manifest) file = "contract";
   const selected = files.find(
     (f) => f.id === file && (!module || ("module" in f && f.module === module)),
   );
@@ -160,7 +165,9 @@ export async function bundleFile(
       ? JSON.stringify(metadata, null, 2)
       : file === "contract"
         ? JSON.stringify(b.input_contract, null, 2)
-        : frozen?.source;
+        : file === "manifest"
+          ? JSON.stringify(frozen?.manifest, null, 2)
+          : frozen?.source;
   return { metadata, files, selected, source, digest: selected.language === "Lua" ? frozen?.sha256 : undefined, available: !!frozen };
 }
 

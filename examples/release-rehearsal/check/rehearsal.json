@@ -1,0 +1,4 @@
+{"schema_version": 1, "cases": [
+  {"name": "passes after its wait", "input": {"label": "schema", "outcome": "pass"}},
+  {"name": "fails on a broken link", "input": {"label": "links", "outcome": "fail"}, "ends": "failed"}
+]}

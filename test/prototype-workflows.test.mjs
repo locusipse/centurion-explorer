@@ -74,3 +74,69 @@ test("workflow comparisons respect visibility, contract ordering and one-sided m
     /Compare versions/,
   );
 });
+
+const limits = { capability: "clock" };
+const manifests = {
+  // The same members in another order, and one option changed.
+  1: { schema_version: 2, needs: [limits], options: { times: { default: 1, min: 1, max: 3 } } },
+  3: { options: { times: { max: 3, min: 1, default: 2 } }, needs: [limits], schema_version: 2 },
+};
+async function withManifests(t, of) {
+  const dir = await mkdtemp("/tmp/ex-mf-");
+  const socket = dir + "/daemon.sock";
+  const daemon = await fakeDaemon(socket, {
+    ops: ["bundle.list", "bundle.get"],
+    bundles,
+    bundle({ version }) {
+      const item = bundles.find((b) => b.version === version);
+      return { ...item, modules: [], source: "return 1\n", sha256: "1", ...(of[version] === undefined ? {} : { manifest: of[version] }) };
+    },
+  });
+  t.after(async () => {
+    daemon.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  return [socket, "local", "gate", 3];
+}
+test("bundle-source shows the manifest", async (t) => {
+  const args = await withManifests(t, manifests);
+  const file = await bundleFile(...args, "manifest", null);
+  assert.equal(file.selected.id, "manifest");
+  assert.equal(file.selected.label, "Manifest");
+  assert.deepEqual(JSON.parse(file.source), manifests[3]);
+  assert.deepEqual(file.files.map((f) => f.id), ["entry", "contract", "manifest", "metadata"]);
+  assert.match(await bundlePage(...args, "manifest", null), /<h2>Manifest<\/h2>/);
+  assert.match(await bundlePage(...args, "entry", null), /file=manifest/);
+});
+test("bundle-source falls back to the input contract", async (t) => {
+  // A daemon that answers no manifest, and a bundle of the earlier form, whose manifest is null.
+  for (const of of [{}, { 1: null, 3: null }]) {
+    const args = await withManifests(t, of);
+    const file = await bundleFile(...args, "manifest", null);
+    assert.equal(file.selected.id, "contract");
+    assert.deepEqual(JSON.parse(file.source), { a: 1, b: 2 });
+    assert.deepEqual(file.files.map((f) => f.id), ["entry", "contract", "metadata"]);
+    assert.doesNotMatch(await bundlePage(...args, "entry", null), /Manifest/);
+    const compared = await comparisonData(...args, new URLSearchParams("file=manifest"));
+    assert.equal(compared.selected, "contract");
+    assert.deepEqual(compared.files.map((f) => f.id), ["entry", "contract"]);
+  }
+});
+test("comparisons compare manifests with their keys in a fixed order", async (t) => {
+  const args = await withManifests(t, manifests);
+  const result = await comparisonData(...args, new URLSearchParams("file=manifest&view=unified"));
+  assert.equal(result.files.find((f) => f.id === "manifest").status, "Changed");
+  assert.equal(result.language, "json");
+  assert.deepEqual(result.rows.filter((r) => r.left?.sign || r.right?.sign).map((r) => (r.left ?? r.right).text.trim()),
+    ['"default": 1,', '"default": 2,']);
+  assert.match(await bundleComparison(...args, new URLSearchParams("file=manifest")), /file=manifest/);
+  // Only the order of the keys differs.
+  const same = await withManifests(t, { 1: { a: 1, b: 2 }, 3: { b: 2, a: 1 } });
+  assert.equal((await comparisonData(...same, new URLSearchParams())).files.find((f) => f.id === "manifest").status, "Unchanged");
+  // One side of the earlier form.
+  const added = await withManifests(t, { 1: null, 3: manifests[3] });
+  const one = await comparisonData(...added, new URLSearchParams("file=manifest&view=unified"));
+  assert.equal(one.file.status, "Added");
+  assert.ok(one.rows.every((r) => !r.left));
+  assert.equal((await comparisonData(...added, new URLSearchParams("left=3&right=1"))).files.find((f) => f.id === "manifest").status, "Removed");
+});

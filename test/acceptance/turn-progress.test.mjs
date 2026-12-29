@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import test from "node:test";
 import { withExplorer } from "./explorer.mjs";
+import { manifest } from "../manifest.mjs";
 
 // Running model turns against a real Centurion. The
 // daemon runs a one-turn bundle on the vendor `anthropic` against a fake Messages API on 127.0.0.1, named by `[anthropic]
@@ -123,13 +124,13 @@ test("a streaming anthropic turn shows on its run page and its text under its ca
       async ({ dir, cli }) => {
         const bundle = join(dir, "api-turn");
         await mkdir(bundle);
-        await writeFile(join(bundle, "bundle.json"), JSON.stringify({
-          schema_version: 1, name: "api-turn", version: 1, entry: "main.lua", lua_version: "5.5", engine_version: "lua-5.5-v11",
+        await writeFile(join(bundle, "bundle.json"), JSON.stringify(manifest({
+          name: "api-turn", version: 1, entry: "main.lua", lua_version: "5.5", engine_version: "lua-5.5-v11",
           input_contract: { schema_version: 1, additional_properties: false, required: {} },
           authorized_principals: ["local"],
-          grants: [{ capability: "turn.call", limits: { vendors: ["anthropic"], models: { anthropic: ["claude-opus-5-5"] },
+          needs: [{ capability: "turn.call", limits: { vendors: ["anthropic"], models: { anthropic: ["claude-opus-5-5"] },
             efforts: { anthropic: ["low"] }, max_budget_usd: 1, max_deadline_ms: 120000 } }],
-        }));
+        })));
         await writeFile(join(bundle, "main.lua"), [
           'local wf = require("centurion.workflow")',
           "local reply = wf.model({",

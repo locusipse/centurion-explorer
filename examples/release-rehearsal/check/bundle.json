@@ -1,7 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "name": "check",
-  "version": 1,
+  "version": 2,
   "entry": "main.lua",
   "lua_version": "5.5",
   "engine_version": "lua-5.5-v8",
@@ -15,5 +15,16 @@
   },
   "authorized_principals": [
     "local"
-  ]
+  ],
+  "purpose": "Stands in for one release check: asks to begin, waits, then passes or fails as its input says.",
+  "requires": [],
+  "output_contract": { "required": { "check": "string", "passed": "boolean" } },
+  "needs": [],
+  "pools": {},
+  "options": {},
+  "steps": [{ "id": "start-*", "kind": "gate", "gate": "start-*" }],
+  "gates": [{ "name": "start-*", "kind": "approval", "shows": [] }],
+  "children": [],
+  "effects": { "writes": [], "never": ["files or programs: it only asks and waits"] },
+  "slots": []
 }

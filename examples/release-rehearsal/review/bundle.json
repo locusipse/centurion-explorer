@@ -1,7 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "name": "review",
-  "version": 1,
+  "version": 2,
   "entry": "main.lua",
   "lua_version": "5.5",
   "engine_version": "lua-5.5-v8",
@@ -12,5 +12,24 @@
   },
   "authorized_principals": [
     "local"
-  ]
+  ],
+  "purpose": "Rehearses a release: runs two checks, asks before a second pass, then verifies with two more.",
+  "requires": ["the check bundle is installed"],
+  "output_contract": { "required": { "initial_passes": "number", "initial_failures": "number", "verified": "number" } },
+  "needs": [],
+  "pools": {},
+  "options": {},
+  "steps": [
+    { "id": "launch-review", "kind": "gate", "gate": "launch-review" },
+    { "id": "validate-release", "kind": "child", "bundle": "check@2" },
+    { "id": "review-findings", "kind": "gate", "gate": "review-findings" },
+    { "id": "verify-fix", "kind": "child", "bundle": "check@2" }
+  ],
+  "gates": [
+    { "name": "launch-review", "kind": "approval", "shows": [] },
+    { "name": "review-findings", "kind": "approval", "shows": [] }
+  ],
+  "children": ["check@2"],
+  "effects": { "writes": [], "never": ["files or programs: it only asks and runs checks"] },
+  "slots": []
 }

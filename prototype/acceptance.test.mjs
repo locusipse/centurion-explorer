@@ -4,6 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { withExplorer } from "../test/acceptance/explorer.mjs";
 import { query } from "../dist/engine.js";
+import { manifest } from "../test/manifest.mjs";
 
 test(
   "D3 preserves a linked event through a daemon outage and completion",
@@ -88,8 +89,7 @@ async function prepareBranch({ dir, cli }) {
   await mkdir(bundle);
   await writeFile(
     join(bundle, "bundle.json"),
-    JSON.stringify({
-      schema_version: 1,
+    JSON.stringify(manifest({
       name: "branch",
       version: 1,
       entry: "main.lua",
@@ -101,7 +101,7 @@ async function prepareBranch({ dir, cli }) {
         additional_properties: false,
         required: { fail: "boolean" },
       },
-    }),
+    })),
   );
   await writeFile(
     join(bundle, "main.lua"),
