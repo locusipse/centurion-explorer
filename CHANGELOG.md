@@ -4,6 +4,10 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- On a machine where the folder of the database did not exist yet, every page
+  answered 503. Explorer now makes the folder, private to the user, before it
+  starts the daemon.
+
 ## v0.3.2 (2026-12-28)
 
 - The build writes `dist/THIRD-PARTY-NOTICES.txt`, the licences of the
