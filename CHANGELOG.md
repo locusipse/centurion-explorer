@@ -4,6 +4,12 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- A bundle's page and the comparison of two versions show its manifest, as the
+  daemon stored it. A bundle of the earlier manifest form, or a daemon that
+  gives no manifest, shows the input contract as before.
+- The example bundles of `examples/release-rehearsal` use manifest
+  `"schema_version": 2`, so an engine from before that form refuses them.
+
 ## v0.3.3 (2026-12-29)
 
 - With Centurion 0.4.0 no gate was shown: its gate list names each gate's kind
@@ -15,11 +21,6 @@ What changed in each tagged release of Centurion Explorer, newest first.
 - One gate that Explorer cannot read no longer hides the others: they show, and
   the page says how many could not be read, of which run and why, that they may
   be waiting for an answer, and the command that lists them.
-- A bundle's page and the comparison of two versions show its manifest, as the
-  daemon stored it. A bundle of the earlier manifest form, or a daemon that
-  gives no manifest, shows the input contract as before.
-- The example bundles of `examples/release-rehearsal` use manifest
-  `"schema_version": 2`, so an engine from before that form refuses them.
 - A port that is already in use now ends the server with one line that names
   the port and the `PORT` setting, instead of a stack trace. On macOS this
   includes a port that another program holds on all addresses, where Explorer
