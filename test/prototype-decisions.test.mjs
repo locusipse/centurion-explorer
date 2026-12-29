@@ -15,8 +15,8 @@ test("decisions join exact requests and omit inaccessible runs and sibling summa
     })),
     interactions: {
       root: [
-        { type: "question", id: "ask", prompt: "centurion gate plan" },
-        { type: "approval", id: "other", prompt: "centurion gate plan" },
+        { type: "question", id: "ask", prompt: "centurion gate phase-0.gate-1" },
+        { type: "approval", id: "other", prompt: "centurion gate phase-0.gate-1" },
       ],
     },
   });
@@ -27,7 +27,7 @@ test("decisions join exact requests and omit inaccessible runs and sibling summa
   const gate = {
     run_id: "root",
     name: "plan",
-    key: "plan",
+    key: "phase-0.gate-1",
     summary: "Ready?",
     answers: ["approve", "reject"],
     status: "open",
@@ -44,7 +44,7 @@ test("decisions join exact requests and omit inaccessible runs and sibling summa
         { ...gate, run_id: "hidden", summary: "private" },
         {
           ...gate,
-          key: "prior",
+          key: "phase-0.gate-0",
           status: "settled",
           settlement: { decision: "approve", settled_at_ms: 2 },
         },
@@ -83,7 +83,7 @@ test("a newly requested gate cannot reuse a previous revision's open gate", asyn
   ]) {
     run.last_event_sequence = seq;
     daemon.world.interactions.root = [
-      { type: "question", id: name, prompt: "centurion gate " + name },
+      { type: "question", id: name, prompt: "centurion gate phase-" + seq + ".gate-0" },
     ];
     await fake.mode({
       stdout: JSON.stringify({
@@ -93,7 +93,7 @@ test("a newly requested gate cannot reuse a previous revision's open gate", asyn
         gates: [
           {
             run_id: "root",
-            key: name,
+            key: "phase-" + seq + ".gate-0",
             name,
             summary: "Check",
             answers: ["approve"],
@@ -112,4 +112,20 @@ test("a newly requested gate cannot reuse a previous revision's open gate", asyn
     assert.deepEqual(data.open[0].decisions, ["approve"]);
     assert.equal(data.open[0].steer, false);
   }
+});
+
+test("the view lists a question's choices, says a question for text asks for text, and says what could not be read", async (t) => {
+  const panel = { innerHTML: "", isConnected: true, querySelector: () => ({}), querySelectorAll: () => [] };
+  const gate = (name, answers) => ({ gate: { name, key: "phase-0.gate-0", kind: "question", summary: "?", answers, opened_at_ms: 1 },
+    interaction: { id: name, type: "question" } });
+  const fetched = globalThis.fetch;
+  t.after(() => (globalThis.fetch = fetched));
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ run: "r", root: "r", store: "ok", pending: [], settled: [], related: [],
+    open: [gate("choices", ["answer", "red", "blue"]), gate("text", ["answer"])], unreadable: "1 gate is <not> shown." }) });
+  const { decisionsView } = await import("../prototype/decisions.js");
+  await decisionsView(panel, "/", { ref: "r", events: [] }, () => {}, () => "", new AbortController().signal);
+  assert.match(panel.innerHTML, /Recorded answers · red · blue</);
+  assert.match(panel.innerHTML, /<small>Asks for text<\/small>/);
+  assert.doesNotMatch(panel.innerHTML, /Recorded answers · answer/);
+  assert.match(panel.innerHTML, /1 gate is &lt;not&gt; shown\./);
 });

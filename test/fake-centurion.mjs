@@ -18,7 +18,8 @@ const mode = all.by ? (all.by[process.argv[2]] ?? {}) : all;
 setTimeout(() => {
   process.stdout.write((mode.stdout ?? "").replaceAll("$ROOT", process.argv[4]));
   process.stderr.write((mode.stderr ?? "").replaceAll("$ROOT", process.argv[4]));
-  process.exit(mode.exit ?? 0);
+  // Not process.exit, which would cut a long output short.
+  process.exitCode = mode.exit ?? 0;
 }, mode.delay ?? 0);
 `,
   );

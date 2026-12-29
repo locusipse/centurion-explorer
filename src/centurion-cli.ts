@@ -156,12 +156,14 @@ export const exactly = (value: Record<string, unknown>, keys: string[]) => only(
 export const size = (text: string) => Buffer.byteLength(text);
 
 const control = /[\u0000-\u0008\u000b-\u001f\u007f]/;
+// Centurion's blank: ASCII white space alone. A no-break or an ideographic space is text to it.
+const blank = /^[ \t\n\v\f\r]*$/;
 
 /** UTF-8 that holds no control character other than a tab or a line feed. Lone surrogates never survive the encoding. */
 export function plain(text: unknown, min: number, max: number): text is string {
   if (typeof text !== "string" || size(text) < min || size(text) > max) return false;
   if (Buffer.from(text).toString() !== text || control.test(text)) return false;
-  return min === 0 || /\S/.test(text);
+  return min === 0 || !blank.test(text);
 }
 
 export function oneLine(text: unknown, max: number): text is string {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -15,9 +15,9 @@ import { DaemonKeeper, daemonSettings } from "../dist/daemon.js";
 
 const fakeCenturiond = new URL("./fake-centuriond.mjs", import.meta.url).pathname;
 
-async function setup(env = {}) {
+async function setup(env = {}, file = "runs.db") {
   const dir = await mkdtemp("/tmp/explorer-hold-");
-  const database = join(dir, "runs.db");
+  const database = join(dir, file);
   const command = join(dir, "centuriond");
   const exports = Object.entries(env).map(([key, value]) => "export " + key + "='" + value + "'\n").join("");
   await writeFile(command, "#!/bin/sh\n" + exports + 'exec "' + process.execPath + '" "' + fakeCenturiond + '" "$@"\n');
@@ -109,6 +109,22 @@ test("the settings: off without the command and in hosted mode, the default cool
   assert.throws(() => daemonSettings({ ...base, EXPLORER_DAEMON_IDLE_EXIT: "5 minutes" }), /IDLE_EXIT/);
   assert.throws(() => daemonSettings({ ...base, EXPLORER_DAEMON_WAIT: "0" }), /DAEMON_WAIT/);
   assert.equal(daemonSettings({ ...base, EXPLORER_DAEMON_IDLE_EXIT: "2s", EXPLORER_DAEMON_WAIT: "500ms" }).waitMs, 500);
+});
+
+test("a database folder that does not exist yet is made, private to the user, before the daemon starts", async () => {
+  // As on a machine where nothing of Centurion has run: the daemon command does not make the folder itself.
+  const fake = await setup({}, "home/data/runs.db");
+  const web = await service({ EXPLORER_DAEMON_COMMAND: fake.command, EXPLORER_CENTURION_DATABASE: fake.database });
+  try {
+    const response = await fetch(web.origin + "/runs");
+    assert.equal(response.status, 200);
+    await response.text();
+    for (const folder of ["home", "home/data"])
+      assert.equal((await stat(join(fake.dir, folder))).mode & 0o777, 0o700, folder);
+  } finally {
+    await web.close();
+    await fake.close();
+  }
 });
 
 test("with no daemon, a request starts the command, holds the daemon while it is in flight and releases it after", async () => {

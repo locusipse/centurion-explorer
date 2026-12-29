@@ -1,5 +1,5 @@
 import { query, type Detail } from "./engine.js";
-import { readGates, treeRuns } from "./gates-data.js";
+import { readGates, treeRuns, unreadableNotice } from "./gates-data.js";
 import { gateCommands, gateDecisions, gateGrant, joinGates } from "./gates.js";
 import type { Source } from "./hosted.js";
 
@@ -22,7 +22,7 @@ export async function decisions(
     undefined,
     run,
   );
-  const gates = read.state === "ok" ? read.value : [];
+  const gates = read.state === "ok" ? read.value.gates : [];
   const own = gates.filter((g) => g.run_id === run.id);
   const open = joinGates(
     own.filter((g) => g.status === "open"),
@@ -60,13 +60,14 @@ export async function decisions(
     run: run.id,
     root: run.root_run_id,
     store: read.state,
+    ...(read.state === "ok" ? unreadableNotice(read.value, run.root_run_id) : {}),
     incomplete,
     related,
     pending: interactions.filter((item) => !matched.has(item.id)).map(question),
     open: open.map(({ gate, interaction }) => ({
       gate,
       interaction: interaction && question(interaction),
-      commands: interaction && gateCommands(interaction.id, run.root_run_id),
+      commands: interaction && gateCommands(interaction.id, run.root_run_id, gate),
       decisions:
         interaction && grants.has(gateGrant(gate)) ? gateDecisions(gate) : [],
       steer: !!interaction && grants.has("steer"),

@@ -19,6 +19,8 @@ export interface Gate {
   /** It may quote agent output: untrusted. */
   summary: string;
   answers: string[];
+  /** A question gate asks for information, and its answers after the first are the choices. Absent from older Centurions. */
+  kind?: "approval" | "question";
   /** The gate takes a `revise` answer, which `centurion annotate send` gives. */
   revise: boolean;
 }
@@ -32,7 +34,7 @@ export interface GateView {
 
 /** What the page shows of a tree's gates: the joined gates, or why there are none to show. */
 export type GatesView =
-  | { state: "ok"; views: GateView[] }
+  | { state: "ok"; views: GateView[]; unreadable?: string }
   | { state: "unconfigured" }
   | { state: "error"; message: string };
 
@@ -74,14 +76,25 @@ export function shellQuote(word: string): string {
   return "'" + word.replaceAll("'", "'\\''") + "'";
 }
 
+/** The choices of a question gate: its recorded answers after the first, which marks the kind. None asks for text. */
+export const gateChoices = (gate: Pick<Gate, "answers">) => gate.answers.slice(1);
+
 /**
  * The commands that answer a gate from a terminal. Explorer never runs them; with the action route on it offers forms beside them.
  * `...` stands for text the person writes.
  */
-export function gateCommands(interaction: string, root: string): { label: string; command: string }[] {
+export function gateCommands(interaction: string, root: string, gate?: Pick<Gate, "kind" | "answers">): { label: string; command: string }[] {
+  const answer = "centurion gate answer " + shellQuote(interaction) + " ";
+  const choices = gate?.kind === "question" ? gateChoices(gate) : [];
   return [
-    { label: "Approve", command: "centurion gate approve " + shellQuote(interaction) },
-    { label: "Reject with a reason", command: "centurion gate reject " + shellQuote(interaction) + " --reason '...'" },
+    ...(gate?.kind !== "question"
+      ? [
+          { label: "Approve", command: "centurion gate approve " + shellQuote(interaction) },
+          { label: "Reject with a reason", command: "centurion gate reject " + shellQuote(interaction) + " --reason '...'" },
+        ]
+      : choices.length
+        ? choices.map((choice) => ({ label: "Answer " + choice, command: answer + shellQuote(choice) }))
+        : [{ label: "Answer with text", command: answer + "'...'" }]),
     { label: "Send a steering note to the run", command: "centurion steer " + shellQuote(root) + " '...'" },
   ];
 }

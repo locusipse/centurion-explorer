@@ -357,7 +357,7 @@ test(
 test(
   "the live tree follows the agent's writes without a reload, and the version picker shows exact, diff_only, not_recorded and no_snapshot",
   { timeout: 180000 },
-  async () => {
+  async (t) => {
     const centuriond = process.env.CENTURIOND_BIN;
     assert.ok(host && claude && centuriond, "Set CENTURION_BIN, CENTURIOND_BIN and CENTURION_FAKE_CLAUDE");
     const scratch = await realpath(await mkdtemp(join(tmpdir(), "explorer-live-ws-")));
@@ -404,6 +404,11 @@ test(
 
         // The live tree: tracked and untracked files, no ignored one, and the watch script on the page.
         await page.goto(origin + "/runs/" + run + "/workspace");
+        // The page closes its live stream after five seconds with no input, and a slow machine takes longer than that
+        // between a write and its row: the pointer keeps moving while the live tree is watched.
+        let moves = 0;
+        const reader = setInterval(() => void page.mouse.move(10 + (moves++ % 2), 10).catch(() => {}), 1000);
+        t.after(() => clearInterval(reader));
         await page.waitForSelector("tbody.live-files tr[data-path='NOTES.md']");
         const listed = await rows();
         for (const path of ["NOTES.md", "SPEC.md", "NEW.txt", ".gitignore", "bulk-0.txt"]) assert.ok(listed.includes(path), path);
@@ -416,6 +421,7 @@ test(
         await writeFile(join(flags, "remove"), "");
         await page.waitForFunction(() => !document.querySelector("tbody.live-files tr[data-path='LIVE.txt']"), { timeout: 10000 });
         assert.equal(await page.evaluate(() => window.notReloaded), true, "the page was not reloaded");
+        clearInterval(reader);
 
         // A live file opens from the tree, as text.
         await Promise.all([page.waitForNavigation(), page.click("tbody.live-files tr[data-path='NOTES.md'] a")]);

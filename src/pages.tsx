@@ -183,7 +183,8 @@ function PendingWork({
   const own = new Map(views.filter((v) => v.interaction && v.gate.run_id === run).map((v) => [v.interaction!.id, v]));
   const others = views.filter((v) => !(v.interaction && v.gate.run_id === run && own.has(v.interaction.id)));
   const failed = gates.state === "error";
-  if (!activities.length && !interactions.length && !others.length && !failed) return null;
+  const unreadable = gates.state === "ok" ? gates.unreadable : undefined;
+  if (!activities.length && !interactions.length && !others.length && !failed && !unreadable) return null;
   return (
     <section className="pending-work" aria-label="Pending work">
       {interactions.map((item) => {
@@ -208,6 +209,7 @@ function PendingWork({
         <GateCard key={gate.run_id + "/" + gate.key} gate={gate} interaction={interaction} root={root} offers={offers} />
       ))}
       {gates.state === "error" && <p className="gate-error">Gates could not be read from Centurion's store: {gates.message}</p>}
+      {unreadable && <p className="gate-error">{unreadable}</p>}
       {activities.map((group, i) => (
         <div key={i}>
           <h2>
