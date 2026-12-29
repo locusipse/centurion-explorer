@@ -26,18 +26,18 @@ it. On a Mac, to download both and start Explorer, run
 
 ```sh
 curl -fsSLO https://github.com/locusipse/centurion/releases/download/v0.4.0/centurion-0.4.0-darwin-arm64.tar.gz
-curl -fsSLO https://github.com/locusipse/centurion-explorer/releases/download/v0.3.2/centurion-explorer-0.3.2-darwin-arm64.tar.gz
-mkdir -p "$HOME/centurion-0.4.0" "$HOME/centurion-explorer-0.3.2" "$HOME/.centurion/data"
+curl -fsSLO https://github.com/locusipse/centurion-explorer/releases/download/v0.3.3/centurion-explorer-0.3.3-darwin-arm64.tar.gz
+mkdir -p "$HOME/centurion-0.4.0" "$HOME/centurion-explorer-0.3.3"
 tar -xzf centurion-0.4.0-darwin-arm64.tar.gz -C "$HOME/centurion-0.4.0"
-tar -xzf centurion-explorer-0.3.2-darwin-arm64.tar.gz -C "$HOME/centurion-explorer-0.3.2"
+tar -xzf centurion-explorer-0.3.3-darwin-arm64.tar.gz -C "$HOME/centurion-explorer-0.3.3"
 EXPLORER_DAEMON_COMMAND="$HOME/centurion-0.4.0/bin/centuriond" \
 EXPLORER_CENTURION="$HOME/centurion-0.4.0/bin/centurion" \
-  "$HOME/centurion-explorer-0.3.2/bin/centurion-explorer"
+  "$HOME/centurion-explorer-0.3.3/bin/centurion-explorer"
 ```
 
 Open http://127.0.0.1:4317/. Set `PORT` when that port is taken. The data is in
-`~/.centurion/data`, or under the folder `CENTURION_HOME` names; the daemon does
-not make that folder. On Linux, Centurion links the system's libcurl, 7.85.0 or
+`~/.centurion/data`, or under the folder `CENTURION_HOME` names; Explorer makes
+that folder when it is missing. On Linux, Centurion links the system's libcurl, 7.85.0 or
 later with HTTPS.
 
 ### From source
