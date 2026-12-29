@@ -1,8 +1,5 @@
 # Centurion Explorer
 
-Install the [unified release](https://github.com/locusipse/installer#install-and-update) and run `ctrn centurion explorer`.
-
-
 Centurion Explorer is a D3 workspace for investigating workflow runs. A
 TypeScript service reads history and logs from the engine daemon. Local
 operators can enable grant-based approvals, steering and Workbench launches.
@@ -20,6 +17,30 @@ evals ([Changelog](CHANGELOG.md)). The eval controls are available only in
 local Explorer with explicit configuration.
 
 ## Getting started
+
+The [release page](https://github.com/locusipse/centurion-explorer/releases)
+has Explorer with its own Node.js runtime for macOS on arm64 and Linux on arm64
+and x86-64 (`darwin-arm64`, `linux-arm64`, `linux-x86_64`). It reads the daemon
+of [Centurion](https://github.com/locusipse/centurion/releases), and can start
+it. On a Mac, to download both and start Explorer, run
+
+```sh
+curl -fsSLO https://github.com/locusipse/centurion/releases/download/v0.4.0/centurion-0.4.0-darwin-arm64.tar.gz
+curl -fsSLO https://github.com/locusipse/centurion-explorer/releases/download/v0.3.2/centurion-explorer-0.3.2-darwin-arm64.tar.gz
+mkdir -p "$HOME/centurion-0.4.0" "$HOME/centurion-explorer-0.3.2" "$HOME/.centurion/data"
+tar -xzf centurion-0.4.0-darwin-arm64.tar.gz -C "$HOME/centurion-0.4.0"
+tar -xzf centurion-explorer-0.3.2-darwin-arm64.tar.gz -C "$HOME/centurion-explorer-0.3.2"
+EXPLORER_DAEMON_COMMAND="$HOME/centurion-0.4.0/bin/centuriond" \
+EXPLORER_CENTURION="$HOME/centurion-0.4.0/bin/centurion" \
+  "$HOME/centurion-explorer-0.3.2/bin/centurion-explorer"
+```
+
+Open http://127.0.0.1:4317/. Set `PORT` when that port is taken. The data is in
+`~/.centurion/data`, or under the folder `CENTURION_HOME` names; the daemon does
+not make that folder. On Linux, Centurion links the system's libcurl, 7.85.0 or
+later with HTTPS.
+
+### From source
 
 Use Node.js 22.12 or later. Start an engine daemon for a new local database,
 with the engine CLI on your path:
