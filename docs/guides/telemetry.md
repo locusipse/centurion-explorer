@@ -1,8 +1,7 @@
 # Service telemetry
 
 Explorer's service sends its own metrics, traces and logs to an
-OpenTelemetry collector, such as the local Grafana stack in the
-organization's infrastructure repository. It
+OpenTelemetry collector, such as a local Grafana stack. It
 follows the engine's rules for when and where telemetry is sent.
 
 ## Turning it on

@@ -2,6 +2,7 @@
 
 Set `EXPLORER_EVAL_WORKBENCH` to the absolute path of the Workbench
 checkout and `EXPLORER_EVAL_STORE` to its absolute evidence store path.
+Workbench is not published, so the eval pages need a checkout you already have.
 Set `EXPLORER_EVAL_CENTURION` when the Centurion binary is outside the
 server's path. Use Python 3.12 or newer. Keep the usual Centurion socket
 configuration to open run history from eval results.

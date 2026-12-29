@@ -4,7 +4,7 @@ See the [workflow acceptance checks](PARITY.md). From the repository root, run `
 
 Start the server with `EXPLORER_SOCKET=/path/to/centurion.db.sock PORT=48188 node dist/server.js`. Open [Explorer](http://127.0.0.1:48188/) or [run history](http://127.0.0.1:48188/runs). Captured prompts may contain sensitive data. Hosted access requires the authenticated gateway.
 
-The vendor archive pins [ui-framework](https://github.com/locusipse/ui-framework). For a shared page, load the browser bundle without the standalone attribute and call `ExplorerViewer.mountApp(host, {baseURL: "/explorer/"})`. Route the prefix to the local backend. The returned function unmounts the viewer.
+The archive under `vendor/` pins the shared browser library `@locusipse/ui-framework`, whose source is not public. For a shared page, load the browser bundle without the standalone attribute and call `ExplorerViewer.mountApp(host, {baseURL: "/explorer/"})`. Route the prefix to the local backend. The returned function unmounts the viewer.
 
 ## Navigation
 
@@ -56,7 +56,7 @@ Open Documents on a completed activity to read its receipt from the recorded com
 
 A document link adds `tab=Documents&doc=inputs-0` or `tab=Documents&doc=outputs-0` to a stage link. The index is zero-based within the receipt. Document contents stay out of navigation state.
 
-To verify against real records, follow the [document handoff guide](../docs/guides/stage-documents.md) with a Centurion engine build that supports `serve --remote-contracts`. Enable the prototype on the Explorer instance reading the saved database. Select Reviewer → Documents. Both inputs should verify. Open run input should show the original spec under Run started → Documents, even after the working copy changed. Input remains available for the complete submitted value. Select plan.json and follow Open producer to the matching Planner output. Back should restore the Reviewer document and format.
+To verify against real records, follow the [document handoff guide](../docs/guides/stage-documents.md) with a Centurion engine build that supports `serve --remote-contracts`. Start Explorer reading the saved database. Select Reviewer → Documents. Both inputs should verify. Open run input should show the original spec under Run started → Documents, even after the working copy changed. Input remains available for the complete submitted value. Select plan.json and follow Open producer to the matching Planner output. Back should restore the Reviewer document and format.
 
 ### Process evidence
 

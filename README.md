@@ -7,14 +7,12 @@ Hosted sessions use the authenticated gateway for scoped review.
 
 ## Status
 
-Status (2026-12-09): the first local release, v0.1.0 (2026-12-07), covers run
-discovery, resumable event history, wait explanations and recorded capability
-logs. Since then `main` adds a workspace overview, bundle inspection and version
-comparison, a workflow graph, session recording playback, live terminals,
-attempt artifact downloads, followed process output, retained stage
-documents, hosted review behind an authenticated gateway, and local Workbench
-evals ([Changelog](CHANGELOG.md)). The eval controls are available only in
-local Explorer with explicit configuration.
+Status (2026-12-29): the latest release is
+[v0.3.3](https://github.com/locusipse/centurion-explorer/releases/tag/v0.3.3)
+(2026-12-29). What `main` adds is under Unreleased in the
+[changelog](CHANGELOG.md). The eval controls are available only in local
+Explorer with explicit configuration, and need a Workbench checkout. Workbench
+is not published.
 
 ## Getting started
 
@@ -84,5 +82,10 @@ the server loads from `node_modules` carry their own licence files.
 | [Follow process output](docs/guides/process-output.md) | Published stdout and stderr, and the output test |
 | [Inspect retained stage documents](docs/guides/stage-documents.md) | Document receipts and the Workbench handoff check |
 | [Run local Workbench evals](docs/guides/workbench-evals.md) | Configuring, running and comparing evals |
+| [Default interface](prototype/README.md) | The pages served at `/`, their build and tests; [workflow coverage](prototype/PARITY.md) |
 | [Release rehearsal](examples/release-rehearsal/README.md) | The fan-out graph demo bundles |
 | [Changelog](CHANGELOG.md) | What changed in each release |
+
+## License
+
+[MIT](LICENSE).
