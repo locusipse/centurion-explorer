@@ -6,7 +6,8 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import test from "node:test";
 import { forgetCli } from "../dist/centurion-cli.js";
-import { parseGates, readGates } from "../dist/gates-data.js";
+import { parseGates, readGates, treeGates } from "../dist/gates-data.js";
+import { decisions } from "../dist/prototype-decisions.js";
 import { annotateCommands, gateCommands, gateReference, joinGates, shellQuote } from "../dist/gates.js";
 import { detail } from "../dist/pages.js";
 import { runner } from "./fake-centurion.mjs";
@@ -56,41 +57,127 @@ test("a gate with no pending question waits for the run, unless the run is over"
 
 const output = (gates, over = {}) =>
   JSON.stringify({ format: "centurion.gates.v1", root_run_id: "root", gates, other_interactions: [], ...over });
+// The gates of a list that has no unreadable one.
+const read = (text) => {
+  const { gates, unreadable } = parseGates(text, "root");
+  assert.deepEqual(unreadable, []);
+  return gates;
+};
 const row = (over = {}) => ({
   run_id: "root", key: "phase-0.gate-0", name: "spec", summary: "Approve?", answers: ["approve", "reject", "revise"],
   opened_at_ms: 5, status: "open", ...over,
 });
 
 test("the gates contract is checked, not repaired", () => {
-  const parsed = parseGates(output([row(), row({ key: "phase-1.gate-0", name: "plan", answers: ["approve", "reject"], status: "settled",
-    settlement: { decision: "approve", reason: "fine", by: "local", settled_at_ms: 9 } })]), "root");
+  const parsed = read(output([row(), row({ key: "phase-1.gate-0", name: "plan", answers: ["approve", "reject"], status: "settled",
+    settlement: { decision: "approve", reason: "fine", by: "local", settled_at_ms: 9 } })]));
   assert.deepEqual(parsed.map((g) => [g.name, g.status, g.revise]), [["spec", "open", true], ["plan", "settled", false]]);
   assert.equal(parsed[1].settlement.decision, "approve");
-  assert.deepEqual(parseGates(output([]), "root"), []);
+  assert.deepEqual(parseGates(output([]), "root"), { gates: [], unreadable: [] });
   const refused = (text, pattern) => assert.throws(() => parseGates(text, "root"), pattern);
   refused("nope", /not JSON/);
   refused(output([], { format: "centurion.gates.v2" }), /format/);
   refused(output([], { root_run_id: "other" }), /another run/);
   refused(output([], { extra: 1 }), /wrong members/);
   refused(output([], { other_interactions: [{}] }), /interactions/);
-  refused(output(Array.from({ length: 257 }, (_, i) => row({ key: "k" + i }))), /256/);
+  refused(output(Array.from({ length: 257 }, (_, i) => row({ key: "phase-0.gate-" + i }))), /256/);
   refused(output([row(), row()]), /twice/);
-  refused(output([row({ extra: 1 })]), /wrong members/);
-  refused(output([row({ interaction_id: "int-1" })]), /wrong members/);
-  refused(output([row({ name: "Spec" })]), /name/);
-  refused(output([row({ run_id: "-x" })]), /run id/);
-  refused(output([row({ key: "a b" })]), /key/);
-  refused(output([row({ summary: "" })]), /summary/);
-  refused(output([row({ summary: "a".repeat(16 * 1024 + 1) })]), /summary/);
-  refused(output([row({ summary: "a\u0001b" })]), /summary/);
-  refused(output([row({ answers: [] })]), /answers/);
-  refused(output([row({ answers: Array.from({ length: 9 }, (_, i) => "a" + i) })]), /answers/);
-  refused(output([row({ answers: ["approve", "approve"] })]), /twice/);
-  refused(output([row({ status: "closed" })]), /status/);
-  refused(output([row({ status: "settled" })]), /settlement/);
-  refused(output([row({ settlement: { decision: "approve", settled_at_ms: 1 } })]), /settlement/);
-  refused(output([row({ status: "settled", settlement: { decision: "approve" } })]), /settlement/);
-  assert.equal(parseGates(output([row({ summary: "a".repeat(16 * 1024) })]), "root")[0].summary.length, 16 * 1024);
+});
+
+test("a gate outside the contract is left out and said; the other gates of the tree are read", () => {
+  const bad = (over, pattern) => {
+    const { gates, unreadable } = parseGates(output([row({ key: "phase-9.gate-9" }), row(over)]), "root");
+    assert.deepEqual(gates.map((g) => g.key), ["phase-9.gate-9"], JSON.stringify(over).slice(0, 200));
+    assert.equal(unreadable.length, 1);
+    assert.match(unreadable[0], pattern, JSON.stringify(over).slice(0, 200));
+  };
+  bad({ extra: 1 }, /wrong members/);
+  bad({ interaction_id: "int-1" }, /wrong members/);
+  bad({ name: "Spec" }, /name/);
+  bad({ run_id: "-x" }, /run id/);
+  bad({ key: "a b" }, /key/);
+  bad({ key: "plan" }, /key/);
+  bad({ key: "phase-1234567.gate-0" }, /key/);
+  bad({ summary: "" }, /summary/);
+  bad({ summary: "a\u0001b" }, /summary/);
+  bad({ summary: "a\r\nb" }, /summary/);
+  bad({ summary: " \t\n" }, /summary/);
+  bad({ answers: [] }, /answers/);
+  bad({ answers: Array.from({ length: 9 }, (_, i) => "a" + i) }, /answers/);
+  bad({ answers: ["Approve"] }, /answers/);
+  bad({ answers: ["-x"] }, /answers/);
+  bad({ answers: ["a".repeat(33)] }, /answers/);
+  bad({ answers: ["approve", "approve"] }, /twice/);
+  bad({ status: "closed" }, /status/);
+  bad({ status: "settled" }, /settlement/);
+  bad({ settlement: { decision: "approve", settled_at_ms: 1 } }, /settlement/);
+  const settled = (more) => ({ status: "settled", settlement: { decision: "approve", settled_at_ms: 1, ...more } });
+  bad({ status: "settled", settlement: { decision: "approve" } }, /settlement/);
+  bad(settled({ decision: "no way" }), /decision/);
+  bad(settled({ reason: "" }), /reason/);
+  bad(settled({ reason: " \n\t" }), /reason/);
+  bad(settled({ reason: "a".repeat(8193) }), /reason/);
+  bad(settled({ by: "" }), /approver/);
+  bad(settled({ by: "a".repeat(129) }), /approver/);
+  bad(settled({ actor: { kind: "person", name: "Owner", delegated: false } }), /actor/);
+});
+
+test("the bounds are Centurion's: a publication gate's summary is 32 KiB, and only ASCII space is blank", () => {
+  const long = "a".repeat(32 * 1024);
+  assert.equal(read(output([row({ summary: long })]))[0].summary, long);
+  assert.equal(parseGates(output([row({ summary: long + "a" })]), "root").unreadable.length, 1);
+  // A no-break space and an ideographic space are text to Centurion, as an answer, a reason and a summary.
+  for (const text of ["\u00a0", "\u3000"]) {
+    const [gate] = read(output([row({ summary: text, status: "settled",
+      settlement: { decision: "approve", reason: text, by: "local", settled_at_ms: 1 } })]));
+    assert.deepEqual([gate.summary, gate.settlement.reason], [text, text]);
+  }
+  // The principal is a token in Centurion: it may be spaces.
+  assert.equal(read(output([row({ status: "settled", settlement: { decision: "approve", by: " ", settled_at_ms: 1 } })])).length, 1);
+});
+
+test("the largest list of 256 gates the bounds allow is read whole", async () => {
+  const fake = await runner();
+  try {
+    forgetCli();
+    // Every byte of the summaries and reasons is one JSON writes as two.
+    await gatesOf(fake, Array.from({ length: 256 }, (_, i) => row({ key: "phase-0.gate-" + i, status: "settled",
+      summary: "a" + "\n".repeat(32 * 1024 - 1), settlement: { decision: "approve", reason: "a" + "\n".repeat(8191), by: "local", settled_at_ms: 1 } })));
+    const got = await readGates({ program: fake.program, store: fake.store }, "root");
+    assert.equal(got.message, undefined);
+    assert.equal(got.value.gates.length, 256);
+  } finally {
+    forgetCli();
+    await fake.close();
+  }
+});
+
+test("a page says that a gate could not be read, and shows the others", async (t) => {
+  const fake = await runner();
+  const socket = join(fake.dir, "d.sock");
+  const root = runRecord("root");
+  const server = await peer(socket, [root], { root: [question("phase-0.gate-0", "int-1")] }, []);
+  t.after(async () => {
+    forgetCli();
+    server.close();
+    await fake.close();
+  });
+  forgetCli();
+  await gatesOf(fake, [row(), row({ key: "phase-1.gate-0", summary: "a\u0001b" })]);
+  const source = { socket, scope: "local", centurion: { program: fake.program, store: fake.store } };
+  const view = await treeGates(source, root, [question("phase-0.gate-0", "int-1")]);
+  assert.equal(view.views.length, 1);
+  assert.equal(view.unreadable,
+    "1 gate of this run's tree could not be read from Centurion's store and is not shown: a gate's summary is outside its bounds.");
+  const shown = page(root, [question("phase-0.gate-0", "int-1")], view);
+  assert.match(shown, /<h2>Gate spec<\/h2>/);
+  assert.match(shown, /class="gate-error">1 gate of this run&#x27;s tree could not be read/);
+  // With nothing else pending, the sentence alone still shows.
+  assert.match(page(root, [], { state: "ok", views: [], unreadable: view.unreadable }), /could not be read/);
+  const data = await decisions(source, "root");
+  assert.equal(data.store, "ok");
+  assert.equal(data.open.length, 1);
+  assert.equal(data.unreadable, view.unreadable);
 });
 
 test("shell quoting keeps one literal argument", () => {
@@ -259,7 +346,7 @@ test("the reader runs gate list --recorded with the store and the database set, 
     await gatesOf(fake, [row()]);
     const read = await readGates(config, "root");
     assert.equal(read.state, "ok");
-    assert.equal(read.value[0].name, "spec");
+    assert.equal(read.value.gates[0].name, "spec");
     assert.deepEqual(await fake.calls(), [{ args: ["gate", "list", "root", "--json", "--recorded"], store: fake.store, database: config.database }]);
 
     // Exit 1 is a failure to read the store, shown with its reason; it is not "not configured".
@@ -452,15 +539,15 @@ test("without a store the gates are not read and a question stays an ordinary on
 });
 
 test("a gate that says its kind is read, and a question gate is answered with gate answer", () => {
-  const [approval, choice, text] = parseGates(output([
+  const [approval, choice, text] = read(output([
     row({ kind: "approval" }),
     row({ key: "phase-1.gate-0", name: "colour", kind: "question", answers: ["answer", "red", "blue"] }),
     row({ key: "phase-2.gate-0", name: "note", kind: "question", answers: ["answer"] }),
-  ]), "root");
+  ]));
   assert.deepEqual([approval.kind, choice.kind, text.kind], ["approval", "question", "question"]);
-  assert.throws(() => parseGates(output([row({ kind: "vote" })]), "root"), /kind/);
+  assert.match(parseGates(output([row({ kind: "vote" })]), "root").unreadable[0], /kind/);
   // A Centurion that names no kind: an approval, as before.
-  assert.equal(parseGates(output([row()]), "root")[0].kind, undefined);
+  assert.equal(read(output([row()]))[0].kind, undefined);
   assert.deepEqual(gateCommands("int-1", "root-1", choice).map((c) => c.command), [
     "centurion gate answer int-1 red",
     "centurion gate answer int-1 blue",
@@ -478,11 +565,12 @@ test("a settlement that names its actor and source is read", () => {
   const settled = (more) => output([row({ status: "settled",
     settlement: { decision: "approve", by: "local", settled_at_ms: 9, ...more } })]);
   const actor = { kind: "person", name: "owner", delegated: false };
-  const [parsed] = parseGates(settled({ actor, source: "daemon" }), "root");
+  const [parsed] = read(settled({ actor, source: "daemon" }));
   assert.deepEqual(parsed.settlement, { decision: "approve", by: "local", settled_at_ms: 9 });
   // The source is left out for an answer recorded before the store kept it.
-  assert.equal(parseGates(settled({ actor }), "root").length, 1);
-  assert.throws(() => parseGates(settled({ actor: { ...actor, kind: "robot" } }), "root"), /actor/);
-  assert.throws(() => parseGates(settled({ actor: { ...actor, extra: 1 } }), "root"), /actor/);
-  assert.throws(() => parseGates(settled({ actor, source: "web" }), "root"), /source/);
+  assert.equal(read(settled({ actor })).length, 1);
+  const why = (more) => parseGates(settled(more), "root").unreadable[0];
+  assert.match(why({ actor: { ...actor, kind: "robot" } }), /actor/);
+  assert.match(why({ actor: { ...actor, extra: 1 } }), /actor/);
+  assert.match(why({ actor, source: "web" }), /source/);
 });

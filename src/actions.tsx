@@ -278,7 +278,7 @@ async function plan(source: Source, runParam: string, input: URLSearchParams, ex
     if (!pending && posted && key) {
       const read = await readGates(source.centurion, run.root_run_id);
       // The store's read is reused for 2 seconds, so the gate may still show open there.
-      gate = read.state === "ok" ? read.value.find((g) => g.run_id === run.id && g.key === key) : undefined;
+      gate = read.state === "ok" ? read.value.gates.find((g) => g.run_id === run.id && g.key === key) : undefined;
     }
     if (!gate || (posted && gate.key !== key)) throw new Refusal(404, "No open gate of this run waits on that interaction.");
     if (!decisions.has(decision) || !gate.answers.includes(decision)) throw new Refusal(400, "Answer the gate approve or reject.");

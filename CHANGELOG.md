@@ -6,7 +6,12 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 - With Centurion 0.4.0 no gate was shown: its gate list names each gate's kind
   and each answer's actor, which Explorer refused. A question gate now shows the `centurion gate answer`
-  commands for its choices.
+  commands for its choices, and one that asks for text says so in **Decisions**.
+- A gate that shows a publication, with a summary of up to 32 KiB, and an answer
+  or a reason of only a no-break or an ideographic space are read, as Centurion
+  accepts them. Either hid every gate of its run's tree before.
+- One gate that Explorer cannot read no longer hides the others: they show, and
+  the page says how many could not be read and why.
 - A port that is already in use now ends the server with one line that names
   the port and the `PORT` setting, instead of a stack trace. On macOS this
   includes a port that another program holds on all addresses, where Explorer

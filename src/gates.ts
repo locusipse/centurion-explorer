@@ -34,7 +34,7 @@ export interface GateView {
 
 /** What the page shows of a tree's gates: the joined gates, or why there are none to show. */
 export type GatesView =
-  | { state: "ok"; views: GateView[] }
+  | { state: "ok"; views: GateView[]; unreadable?: string }
   | { state: "unconfigured" }
   | { state: "error"; message: string };
 
