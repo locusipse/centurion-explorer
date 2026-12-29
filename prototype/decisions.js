@@ -13,7 +13,7 @@ export function decisionsView(panel, api, run, open, destination, signal) {
    <div class="prompt">${esc(gate?.summary ?? item.prompt)}</div>
    ${gate ? `<small>${esc(gate.key)} · Opened ${date(gate.opened_at_ms)}</small>` : ""}
    ${item?.expires_at ? `<small>Expires ${esc(item.expires_at)}</small>` : ""}
-   ${item && gate ? `<small>Recorded answers · ${gate.answers.map(esc).join(" · ")}</small>` : ""}
+   ${item && gate ? `<small>Recorded answers · ${(gate.kind === "question" && gate.answers.length > 1 ? gate.answers.slice(1) : gate.answers).map(esc).join(" · ")}</small>` : ""}
    ${settled ? `<small>Decided ${date(settled.settled_at_ms)}${settled.by ? " · " + esc(settled.by) : ""}</small>${settled.reason ? `<div class="prompt">${esc(settled.reason)}</div>` : ""}` : ""}
    ${commands?.length ? `<details class="gate-commands"><summary>Terminal commands</summary>${commands.map((c) => `<p>${esc(c.label)}</p><pre><code>${esc(c.command)}</code></pre>`).join("")}</details>` : ""}
    ${gate && item ? '<div class="gate-controls"></div>' : ""}
