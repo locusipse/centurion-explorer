@@ -25,9 +25,15 @@ const name = /^[a-z0-9._-]{1,64}$/;
 const maxBuffer = 12 * 1024 * 1024;
 
 function parseSettlement(value: unknown): NonNullable<RecordedGate["settlement"]> {
-  if (!isRecord(value) || !only(value, ["decision", "reason", "by", "settled_at_ms"]) || !("decision" in value) || !("settled_at_ms" in value))
+  if (!isRecord(value) || !only(value, ["decision", "reason", "by", "actor", "source", "settled_at_ms"]) || !("decision" in value) || !("settled_at_ms" in value))
     return refuse("a settlement has the wrong members");
-  const { decision, reason, by, settled_at_ms } = value;
+  // Who answered (`actor`) and from where (`source`) are checked and not shown.
+  const { decision, reason, by, actor, source, settled_at_ms } = value;
+  if (actor !== undefined && !(isRecord(actor) && exactly(actor, ["kind", "name", "delegated"]) &&
+    (actor.kind === "person" || actor.kind === "workflow") && oneLine(actor.name, 64) && typeof actor.delegated === "boolean"))
+    return refuse("a settlement's actor is not valid");
+  if (source !== undefined && source !== "daemon" && source !== "local" && source !== "workflow")
+    return refuse("a settlement's source is unknown");
   if (!oneLine(decision, maxDecision)) return refuse("a settlement's decision is outside its bounds");
   if (reason !== undefined && !plain(reason, 1, maxReason)) return refuse("a settlement's reason is outside its bounds");
   if (by !== undefined && !oneLine(by, 128)) return refuse("a settlement's approver is outside its bounds");
@@ -41,10 +47,10 @@ function parseSettlement(value: unknown): NonNullable<RecordedGate["settlement"]
 }
 
 function parseGate(value: unknown): RecordedGate {
-  const keys = ["run_id", "key", "name", "summary", "answers", "opened_at_ms", "status", "settlement"];
-  if (!isRecord(value) || !only(value, keys) || !keys.filter((key) => key !== "settlement").every((key) => key in value))
+  const keys = ["run_id", "key", "name", "summary", "answers", "opened_at_ms", "status", "settlement", "kind"];
+  if (!isRecord(value) || !only(value, keys) || !keys.filter((key) => key !== "settlement" && key !== "kind").every((key) => key in value))
     return refuse("a gate has the wrong members");
-  const { run_id, key, name: gateName, summary, answers, opened_at_ms, status, settlement } = value;
+  const { run_id, key, name: gateName, summary, answers, opened_at_ms, status, settlement, kind } = value;
   if (typeof run_id !== "string" || !runId.test(run_id)) return refuse("a gate's run id is not valid");
   if (!oneLine(key, 64) || !/^[A-Za-z0-9._-]+$/.test(key)) return refuse("a gate's key is not valid");
   if (typeof gateName !== "string" || !name.test(gateName)) return refuse("a gate's name is not valid");
@@ -52,6 +58,7 @@ function parseGate(value: unknown): RecordedGate {
   if (!Array.isArray(answers) || answers.length < 1 || answers.length > maxAnswers || !answers.every((a) => oneLine(a, maxDecision)))
     return refuse("a gate's answers are outside their bounds");
   if (new Set(answers).size !== answers.length) return refuse("a gate lists an answer twice");
+  if (kind !== undefined && kind !== "approval" && kind !== "question") return refuse("a gate has an unknown kind");
   if (!integer(opened_at_ms, 0, Number.MAX_SAFE_INTEGER)) return refuse("a gate's time is not a number");
   if (status !== "open" && status !== "settled") return refuse("a gate has an unknown status");
   if ((status === "settled") !== (settlement !== undefined)) return refuse("a gate's status does not match its settlement");
@@ -61,6 +68,7 @@ function parseGate(value: unknown): RecordedGate {
     name: gateName,
     summary,
     answers: answers as string[],
+    ...(kind === undefined ? {} : { kind }),
     revise: (answers as string[]).includes("revise"),
     opened_at_ms,
     status,

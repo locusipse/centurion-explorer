@@ -69,7 +69,7 @@ export function GateCard({ gate, interaction, root, offers }: {
           : "Explorer cannot answer a gate. Run one of these where Centurion runs:"}
       </p>
       <ul className="gate-commands">
-        {gateCommands(interaction.id, root).map(({ label, command }) => (
+        {gateCommands(interaction.id, root, gate).map(({ label, command }) => (
           <li key={label}>
             {label}
             <pre><code>{command}</code></pre>

@@ -450,3 +450,39 @@ test("without a store the gates are not read and a question stays an ordinary on
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("a gate that says its kind is read, and a question gate is answered with gate answer", () => {
+  const [approval, choice, text] = parseGates(output([
+    row({ kind: "approval" }),
+    row({ key: "phase-1.gate-0", name: "colour", kind: "question", answers: ["answer", "red", "blue"] }),
+    row({ key: "phase-2.gate-0", name: "note", kind: "question", answers: ["answer"] }),
+  ]), "root");
+  assert.deepEqual([approval.kind, choice.kind, text.kind], ["approval", "question", "question"]);
+  assert.throws(() => parseGates(output([row({ kind: "vote" })]), "root"), /kind/);
+  // A Centurion that names no kind: an approval, as before.
+  assert.equal(parseGates(output([row()]), "root")[0].kind, undefined);
+  assert.deepEqual(gateCommands("int-1", "root-1", choice).map((c) => c.command), [
+    "centurion gate answer int-1 red",
+    "centurion gate answer int-1 blue",
+    "centurion steer root-1 '...'",
+  ]);
+  assert.deepEqual(gateCommands("int-1", "root-1", text).map((c) => c.command),
+    ["centurion gate answer int-1 '...'", "centurion steer root-1 '...'"]);
+  const q = question("phase-1.gate-0", "int-2");
+  const shown = page(runRecord("root"), [q], ok({ gate: { ...choice, run_id: "root" }, interaction: q }), new Set(["gate.answer", "steer"]));
+  assert.match(shown, /<code>centurion gate answer int-2 red<\/code>/);
+  assert.doesNotMatch(shown, /gate approve|class="gate-answer"/);
+});
+
+test("a settlement that names its actor and source is read", () => {
+  const settled = (more) => output([row({ status: "settled",
+    settlement: { decision: "approve", by: "local", settled_at_ms: 9, ...more } })]);
+  const actor = { kind: "person", name: "owner", delegated: false };
+  const [parsed] = parseGates(settled({ actor, source: "daemon" }), "root");
+  assert.deepEqual(parsed.settlement, { decision: "approve", by: "local", settled_at_ms: 9 });
+  // The source is left out for an answer recorded before the store kept it.
+  assert.equal(parseGates(settled({ actor }), "root").length, 1);
+  assert.throws(() => parseGates(settled({ actor: { ...actor, kind: "robot" } }), "root"), /actor/);
+  assert.throws(() => parseGates(settled({ actor: { ...actor, extra: 1 } }), "root"), /actor/);
+  assert.throws(() => parseGates(settled({ actor, source: "web" }), "root"), /source/);
+});

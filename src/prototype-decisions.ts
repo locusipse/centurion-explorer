@@ -66,7 +66,7 @@ export async function decisions(
     open: open.map(({ gate, interaction }) => ({
       gate,
       interaction: interaction && question(interaction),
-      commands: interaction && gateCommands(interaction.id, run.root_run_id),
+      commands: interaction && gateCommands(interaction.id, run.root_run_id, gate),
       decisions:
         interaction && grants.has(gateGrant(gate)) ? gateDecisions(gate) : [],
       steer: !!interaction && grants.has("steer"),
