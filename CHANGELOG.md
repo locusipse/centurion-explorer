@@ -4,6 +4,8 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- A port that is already in use now ends the server with one line that names
+  the port and the `PORT` setting, instead of a stack trace.
 - On a machine where the folder of the database did not exist yet, every page
   answered 503. Explorer now makes the folder, private to the user, before it
   starts the daemon.
