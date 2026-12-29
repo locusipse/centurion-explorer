@@ -11,7 +11,8 @@ What changed in each tagged release of Centurion Explorer, newest first.
   or a reason of only a no-break or an ideographic space are read, as Centurion
   accepts them. Either hid every gate of its run's tree before.
 - One gate that Explorer cannot read no longer hides the others: they show, and
-  the page says how many could not be read and why.
+  the page says how many could not be read, of which run and why, that they may
+  be waiting for an answer, and the command that lists them.
 - A port that is already in use now ends the server with one line that names
   the port and the `PORT` setting, instead of a stack trace. On macOS this
   includes a port that another program holds on all addresses, where Explorer

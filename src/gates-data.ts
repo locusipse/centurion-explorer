@@ -1,6 +1,6 @@
 import { query, EngineError, type Detail, type Run, type RunPage } from "./engine.js";
 import { readCli, refuse, Refused, exactly, integer, isRecord, only, plain, runId, size, type CliConfig, type CliRead } from "./centurion-cli.js";
-import { joinGates, type Gate, type GatesView, type Held, type Pending } from "./gates.js";
+import { joinGates, shellQuote, type Gate, type GatesView, type Held, type Pending } from "./gates.js";
 import type { Source } from "./hosted.js";
 
 // What Explorer shows of a gate comes from Centurion's store: `centurion gate list <root> --json --recorded`, the contract
@@ -14,10 +14,10 @@ export interface RecordedGate extends Gate {
   settlement?: { decision: string; reason?: string; by?: string; settled_at_ms: number };
 }
 
-/** The gates of a list: those read, and why each of the others was not. */
+/** The gates of a list: those read, and of each of the others why not, with its run when that can be read. */
 export interface GateList {
   gates: RecordedGate[];
-  unreadable: string[];
+  unreadable: { why: string; run?: string }[];
 }
 
 // Centurion's own bounds. A summary is 16 KiB, or 32 KiB for a gate that shows a publication, which the list does not mark.
@@ -112,7 +112,8 @@ export function parseGates(text: string, root: string): GateList {
       gate = parseGate(row);
     } catch (refused) {
       if (!(refused instanceof Refused)) throw refused;
-      list.unreadable.push(refused.message);
+      const run = isRecord(row) && typeof row.run_id === "string" && runId.test(row.run_id) ? row.run_id : undefined;
+      list.unreadable.push({ why: refused.message, run });
       continue;
     }
     const id = JSON.stringify([gate.run_id, gate.key]);
@@ -124,13 +125,24 @@ export function parseGates(text: string, root: string): GateList {
   return list;
 }
 
-/** What a page says of the gates of a list that could not be read; nothing when all were. */
-export function unreadableNotice({ unreadable }: GateList): { unreadable?: string } {
+/**
+ * What a page says of the gates of a list that could not be read; nothing when all were. Such a gate may be open, so the
+ * words name its run and the command that lists the gates of the tree of @p root.
+ */
+export function unreadableNotice({ unreadable }: GateList, root: string): { unreadable?: string } {
   const count = unreadable.length;
   if (!count) return {};
-  const what = count === 1 ? "1 gate of this run's tree could not be read from Centurion's store and is not shown: "
-    : count + " gates of this run's tree could not be read from Centurion's store and are not shown; the first: ";
-  return { unreadable: what + unreadable[0] + "." };
+  const runs = [...new Set(unreadable.flatMap(({ run }) => run ?? []))];
+  const named = runs.length > 3 ? runs.slice(0, 3).join(", ") + " and " + (runs.length - 3) + " more"
+    : runs.length > 1 ? runs.slice(0, -1).join(", ") + " and " + runs.at(-1) : runs[0];
+  const where = !named ? "this run's tree" : (runs.length > 1 ? "runs " : "run ") + named;
+  const [gates, not, they, them] = count === 1
+    ? ["1 gate", "is not shown: ", "It", "it"]
+    : [count + " gates", "are not shown; the first: ", "They", "them"];
+  return {
+    unreadable: gates + " of " + where + " could not be read from Centurion's store and " + not + unreadable[0].why + ". " +
+      they + " may be waiting for an answer. To see " + them + ", run: centurion gate list " + shellQuote(root),
+  };
 }
 
 /**
@@ -202,7 +214,7 @@ export async function treeGates(source: Source, run: Run, own: Pending[]): Promi
   const read = await readGates(source.centurion, run.root_run_id, undefined, run);
   if (read.state !== "ok") return read;
   const open = read.value.gates.filter((gate) => gate.status === "open");
-  const notice = unreadableNotice(read.value);
+  const notice = unreadableNotice(read.value, run.root_run_id);
   if (!open.length) return { state: "ok", views: [], ...notice };
   const held: Held[] = own.map((item) => ({ run: run.id, item }));
   let statuses = new Map<string, string>([[run.id, run.status]]);
