@@ -4,7 +4,7 @@ See the [workflow acceptance checks](PARITY.md). From the repository root, run `
 
 Start the server with `EXPLORER_SOCKET=/path/to/centurion.db.sock PORT=48188 node dist/server.js`. Open [Explorer](http://127.0.0.1:48188/) or [run history](http://127.0.0.1:48188/runs). Captured prompts may contain sensitive data. Hosted access requires the authenticated gateway.
 
-The archive under `vendor/` pins the shared browser library `@locusipse/ui-framework`, whose source is not public. For a shared page, load the browser bundle without the standalone attribute and call `ExplorerViewer.mountApp(host, {baseURL: "/explorer/"})`. Route the prefix to the local backend. The returned function unmounts the viewer.
+The archive under `vendor/` pins a shared browser library whose source is not public. For a shared page, load the browser bundle without the standalone attribute and call `ExplorerViewer.mountApp(host, {baseURL: "/explorer/"})`. Route the prefix to the local backend. The returned function unmounts the viewer.
 
 ## Navigation
 
