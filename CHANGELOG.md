@@ -8,7 +8,9 @@ What changed in each tagged release of Centurion Explorer, newest first.
   and each answer's actor, which Explorer refused. A question gate now shows the `centurion gate answer`
   commands for its choices.
 - A port that is already in use now ends the server with one line that names
-  the port and the `PORT` setting, instead of a stack trace.
+  the port and the `PORT` setting, instead of a stack trace. On macOS this
+  includes a port that another program holds on all addresses, where Explorer
+  started before and took that program's connections.
 - On a machine where the folder of the database did not exist yet, every page
   answered 503. Explorer now makes the folder, private to the user, before it
   starts the daemon.

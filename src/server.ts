@@ -1,4 +1,5 @@
 import { retireWhenIdle, serverIdleMs } from "./server-idle.js";
+import { connect } from "node:net";
 import { bundleComparison, comparisonData } from "./bundle-diff.js";
 import { configuredEvalRunner, evaluationHistory, serveEvals } from "./evals.js";
 import { bundleFile, bundleList, bundlePage, bundleRunHistory, bundleUrl, catalog, definitionNames } from "./bundles.js";
@@ -897,14 +898,23 @@ if (main) {
     void Promise.allSettled([daemon?.close(), telemetry.stop()]);
   });
   // The default port, 4317, is also the one a trace collector listens on by default: say what to change, not a stack trace.
-  server.once("error", (error: NodeJS.ErrnoException) => {
-    if (error.code !== "EADDRINUSE") throw error;
+  const taken = () => {
     console.error("Port " + port + " on 127.0.0.1 is already in use. Set PORT to another port.");
     process.exitCode = 1;
     // Closing also removes the control socket; what else is still open must not keep the process.
     server.close();
     void Promise.race([Promise.allSettled([daemon?.close(), telemetry.stop()]), new Promise((resolve) => setTimeout(resolve, 1000))])
       .finally(() => process.exit());
+  };
+  server.once("error", (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EADDRINUSE") throw error;
+    taken();
   });
-  server.listen(port, "127.0.0.1", () => console.log("Centurion Explorer at " + origin + "/"));
+  // macOS lets a server bind 127.0.0.1 beside one that listens on all addresses, and then takes its connections: ask first.
+  const probe = connect({ host: "127.0.0.1", port });
+  probe.once("connect", () => {
+    probe.destroy();
+    taken();
+  });
+  probe.once("error", () => server.listen(port, "127.0.0.1", () => console.log("Centurion Explorer at " + origin + "/")));
 }
