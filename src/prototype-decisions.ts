@@ -60,7 +60,7 @@ export async function decisions(
     run: run.id,
     root: run.root_run_id,
     store: read.state,
-    ...(read.state === "ok" ? unreadableNotice(read.value) : {}),
+    ...(read.state === "ok" ? unreadableNotice(read.value, run.root_run_id) : {}),
     incomplete,
     related,
     pending: interactions.filter((item) => !matched.has(item.id)).map(question),
