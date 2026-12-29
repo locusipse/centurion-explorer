@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { closeSync, openSync } from "node:fs";
+import { closeSync, mkdirSync, openSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import { performance } from "node:perf_hooks";
 import { EngineError, outcomeOf } from "./engine.js";
 import { telemetry } from "./telemetry.js";
@@ -11,7 +11,7 @@ import { telemetry } from "./telemetry.js";
  * engine's client module). With `EXPLORER_DAEMON_COMMAND` set, in local mode only, a request that finds no daemon on the
  * socket runs the command detached with `--idle-exit` and waits for `welcome`; while at least one browser connection is open
  * (an HTTP request in flight or a server-sent event stream), one socket connection holds the daemon with `daemon.hold`. It
- * never takes the daemon lock, never creates or removes the socket file, and consults no pid: when several clients race to
+ * never takes the daemon lock, never creates or removes the socket file (it does make the database's folder when that is missing), and consults no pid: when several clients race to
  * start, the lock picks the one that serves and the others exit.
  */
 export interface DaemonSettings {
@@ -353,6 +353,8 @@ export class DaemonKeeper {
     const { command, database, idleExit } = this.settings;
     const args = ["--database", database, "--idle-exit", idleExit];
     this.starts.push(args);
+    // Neither the log nor the daemon's lock can be opened in a folder that is not there, as on a first run.
+    mkdirSync(dirname(database), { recursive: true, mode: 0o700 });
     const log = openSync(database + ".serve.log", "a", 0o600);
     try {
       const child = spawn(command, args, { detached: true, stdio: ["ignore", log, log] });
