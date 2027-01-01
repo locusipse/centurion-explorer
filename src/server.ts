@@ -1,4 +1,5 @@
 import { retireWhenIdle, serverIdleMs } from "./server-idle.js";
+import { localPort, reply } from "./cli.js";
 import { connect } from "node:net";
 import { bundleComparison, comparisonData } from "./bundle-diff.js";
 import { configuredEvalRunner, evaluationHistory, serveEvals } from "./evals.js";
@@ -80,6 +81,17 @@ const main = (() => {
     return false;
   }
 })();
+// Arguments are answered before any setting is read and before a port is opened.
+const answer = main ? reply(process.argv.slice(2), process.env) : undefined;
+if (answer) {
+  // Exit only when all of it is written. A reader that closed early is no error of this program.
+  const stream = answer.status ? process.stderr : process.stdout;
+  await new Promise<void>((written) => {
+    stream.once("error", () => written());
+    stream.write(answer.text, () => written());
+  });
+  process.exit(answer.status);
+}
 const policyPath = process.env.EXPLORER_HOSTED_CONFIG;
 const evalRunner = configuredEvalRunner();
 // With EXPLORER_DAEMON_COMMAND, in local mode only, Explorer starts the daemon when none answers and holds
@@ -119,7 +131,7 @@ async function specOffers(view: Awaited<ReturnType<typeof collect>>) {
   const versioned = view.spec?.state === "ok" && view.spec.history.conductors.some((each) => each.versions.length > 0);
   return actions && versioned ? await offeredGrants(local, specOffer).catch(() => new Set<string>()) : new Set<string>();
 }
-const port = Number(process.env.PORT ?? 4317);
+const port = Number(localPort(process.env));
 const origin = policyPath ? loadPolicy(policyPath).origin : "http://127.0.0.1:" + port;
 const host = new URL(origin).host;
 const css = readFileSync(new URL("./style.css", import.meta.url));

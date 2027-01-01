@@ -5,6 +5,7 @@ import { access, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import test from "node:test";
+import { localPort } from "../dist/cli.js";
 
 // On macOS a server may bind 127.0.0.1 beside one that listens on all addresses, and would take its connections.
 for (const address of ["127.0.0.1", "0.0.0.0", "::"])
@@ -34,3 +35,10 @@ for (const address of ["127.0.0.1", "0.0.0.0", "::"])
     assert.equal(out, "");
     await assert.rejects(access(control), { code: "ENOENT" }, "the control socket is not left behind");
   });
+
+test("the local port is PORT, and 4317 when it is unset or empty", () => {
+  assert.equal(localPort({}), "4317");
+  assert.equal(localPort({ PORT: "" }), "4317");
+  assert.equal(localPort({ PORT: "5000" }), "5000");
+  assert.equal(localPort({ PORT: "0" }), "0");
+});
