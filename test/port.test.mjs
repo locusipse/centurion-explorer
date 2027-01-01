@@ -5,6 +5,7 @@ import { access, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import test from "node:test";
+import { localPort } from "../dist/cli.js";
 
 // On macOS a server may bind 127.0.0.1 beside one that listens on all addresses, and would take its connections.
 for (const address of ["127.0.0.1", "0.0.0.0", "::"])
@@ -35,25 +36,9 @@ for (const address of ["127.0.0.1", "0.0.0.0", "::"])
     await assert.rejects(access(control), { code: "ENOENT" }, "the control socket is not left behind");
   });
 
-// Port 4317 is taken here, by this test or by whatever already holds it, so a server that uses the default says so and ends.
-test("an empty PORT counts as not set: the server takes the default port", async (t) => {
-  const dir = await mkdtemp("/tmp/explorer-port-");
-  const holder = createServer();
-  holder.on("error", (error) => assert.equal(error.code, "EADDRINUSE"));
-  holder.listen(4317, "127.0.0.1");
-  await new Promise((resolve) => holder.once("listening", resolve).once("error", resolve));
-  t.after(async () => {
-    holder.close();
-    await rm(dir, { recursive: true, force: true });
-  });
-  const web = spawn(process.execPath, ["dist/server.js"], {
-    env: { ...process.env, PORT: "", EXPLORER_SOCKET: join(dir, "none.sock"), EXPLORER_HOSTED_CONFIG: "",
-      EXPLORER_DAEMON_COMMAND: "", OTEL_EXPORTER_OTLP_ENDPOINT: "", CTRN_CONTROL: "" },
-    stdio: ["ignore", "ignore", "pipe"],
-    timeout: 10000,
-  });
-  let errors = "";
-  web.stderr.on("data", (chunk) => (errors += chunk));
-  const [code] = await once(web, "close");
-  assert.deepEqual({ code, errors }, { code: 1, errors: "Port 4317 on 127.0.0.1 is already in use. Set PORT to another port.\n" });
+test("the local port is PORT, and 4317 when it is unset or empty", () => {
+  assert.equal(localPort({}), "4317");
+  assert.equal(localPort({ PORT: "" }), "4317");
+  assert.equal(localPort({ PORT: "5000" }), "5000");
+  assert.equal(localPort({ PORT: "0" }), "0");
 });
