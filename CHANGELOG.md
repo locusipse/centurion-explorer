@@ -4,6 +4,9 @@ What changed in each tagged release of Centurion Explorer, newest first.
 
 ## Unreleased
 
+- `centurion-explorer --help`, `-h` and `--version` print the usage or the
+  version and exit, where they used to start the server. Any other argument
+  prints the usage and exits with status 2.
 - A bundle's page and the comparison of two versions show its manifest, as the
   daemon stored it. A bundle of the earlier manifest form, or a daemon that
   gives no manifest, shows the input contract as before.

@@ -29,6 +29,7 @@ Explorer is a web viewer that reads runs. It has two write routes, both off by d
 | The default socket: with neither `EXPLORER_SOCKET` nor `EXPLORER_HOSTED_CONFIG`, the database from `$CENTURION_DATABASE`, `<home>/config.toml` or `<home>/data/centurion.db`, and `<database>.sock`; the small `config.toml` reader | [Local setup](docs/guides/run-locally.md), `src/home.ts`, `test/home.test.mjs` |
 | Service telemetry: OTLP JSON over `fetch` to `OTEL_EXPORTER_OTLP_ENDPOINT`, loopback only unless `CENTURION_OTLP_ALLOW_REMOTE=1`; the instruments, spans and log records | [Telemetry guide](docs/guides/telemetry.md), `src/telemetry.ts`, `test/telemetry.test.mjs` against a fake collector |
 | The measurements page (proposed): `GET /telemetry`, local only, five minutes of the exported instruments kept in the process; the proposed selection and budgets | [Telemetry guide](docs/guides/telemetry.md#the-measurements-page), `src/measurements.tsx`, `Telemetry.measure` and `measurements` in `src/telemetry.ts`, `test/telemetry.test.mjs` |
+| The command line: `--help`, `--version` and the refusal of any other argument; a new environment variable goes in the usage text too | `src/cli.ts`, `test/cli.test.mjs` |
 | Upstream read operations | [Engine protocol](https://github.com/locusipse/centurion-engine/blob/main/docs/protocol.md) |
 | Branches, commits and pull requests | [Git rules](https://github.com/locusipse/project-standards/blob/main/general/git.md) |
 

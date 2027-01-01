@@ -1,4 +1,5 @@
 import { retireWhenIdle, serverIdleMs } from "./server-idle.js";
+import { reply } from "./cli.js";
 import { connect } from "node:net";
 import { bundleComparison, comparisonData } from "./bundle-diff.js";
 import { configuredEvalRunner, evaluationHistory, serveEvals } from "./evals.js";
@@ -9,7 +10,7 @@ import { captureReasons, loadRecording, receiptDigest, sessionCall } from "./rec
 import { activityLogs, recordingPage, type Effect } from "./logs.js";
 import { streamHistory } from "./stream.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { actionsEnabled, offeredGrants, serveActions, specOffer } from "./actions.js";
@@ -80,6 +81,12 @@ const main = (() => {
     return false;
   }
 })();
+// Arguments are answered before any setting is read and before a port is opened.
+const answer = main ? reply(process.argv.slice(2), process.env) : undefined;
+if (answer) {
+  writeSync(answer.status ? 2 : 1, answer.text);
+  process.exit(answer.status);
+}
 const policyPath = process.env.EXPLORER_HOSTED_CONFIG;
 const evalRunner = configuredEvalRunner();
 // With EXPLORER_DAEMON_COMMAND, in local mode only, Explorer starts the daemon when none answers and holds
