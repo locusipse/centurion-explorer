@@ -6,12 +6,17 @@ export interface Reply {
   status: 0 | 2;
 }
 
+/** The local port: `PORT`, or 4317 when it is unset or empty. */
+export function localPort(env: NodeJS.ProcessEnv) {
+  return env.PORT || "4317";
+}
+
 /** The short help. The address is the local one for `PORT`. */
 function usage(port: string) {
   return `Usage: centurion-explorer [--help | --version]
 
 A web viewer for Centurion workflow runs. It reads them from the engine daemon and
-serves its pages at http://127.0.0.1:${port}/ until it is stopped.
+serves its pages at http://127.0.0.1:${port}/.
 
 Environment:
   PORT                            the local port (default 4317)
@@ -19,10 +24,13 @@ Environment:
   CENTURION_HOME                  the Centurion home (default ~/.centurion)
   CENTURION_DATABASE              the engine database, when no socket is named
   EXPLORER_SCOPE                  the scope of the runs shown (default local)
-  EXPLORER_DAEMON_COMMAND         centuriond, to start it when none answers
+  EXPLORER_DAEMON_COMMAND         centuriond, to start it when none answers; needs
+                                  EXPLORER_CENTURION_DATABASE
   EXPLORER_DAEMON_IDLE_EXIT       that daemon's cooldown (default 5m)
   EXPLORER_DAEMON_WAIT            how long to wait for it to answer (default 10s)
   EXPLORER_IDLE_EXIT              stop this server after this long without requests
+                                  (default 5m with EXPLORER_DAEMON_COMMAND,
+                                  else never; 0 is never)
   EXPLORER_CENTURION              the centurion program, for gates and spec data
   EXPLORER_CENTURION_STORE        Centurion's store, read through that program
   EXPLORER_CENTURION_DATABASE     the engine database that store belongs to
@@ -50,7 +58,7 @@ function version() {
 /** The reply to the command line. Undefined without arguments: the server starts. */
 export function reply(args: string[], env: NodeJS.ProcessEnv): Reply | undefined {
   if (!args.length) return undefined;
-  const help = usage(env.PORT ?? "4317");
+  const help = usage(localPort(env));
   const unknown = args.find((arg) => !["--help", "-h", "--version"].includes(arg));
   if (unknown !== undefined) return { text: `Unknown argument: ${unknown}\n\n${help}`, status: 2 };
   if (args.some((arg) => arg !== "--version")) return { text: help, status: 0 };
