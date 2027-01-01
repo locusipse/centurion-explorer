@@ -13,6 +13,11 @@ const { version } = JSON.parse(await readFile("package.json", "utf8"));
  * shows that none was started. The daemon setting is one that stops a start, so the arguments are read before the settings.
  */
 async function run(t, ...args) {
+  return start(t, args);
+}
+
+/** As `run`, with more settings, and with `closed` a reader of stdout that has gone before anything is written. */
+async function start(t, args, { env = {}, closed = false } = {}) {
   const dir = await mkdtemp("/tmp/explorer-cli-");
   t.after(() => rm(dir, { recursive: true, force: true }));
   const holder = createServer();
@@ -24,12 +29,13 @@ async function run(t, ...args) {
   const control = join(dir, "control.sock");
   const web = spawn(process.execPath, ["dist/server.js", ...args], {
     env: { ...process.env, PORT: String(port), HOME: dir, CENTURION_HOME: dir, EXPLORER_SOCKET: "", EXPLORER_HOSTED_CONFIG: "",
-      EXPLORER_DAEMON_COMMAND: "relative", OTEL_EXPORTER_OTLP_ENDPOINT: "", CTRN_CONTROL: control },
+      EXPLORER_DAEMON_COMMAND: "relative", OTEL_EXPORTER_OTLP_ENDPOINT: "", CTRN_CONTROL: control, ...env },
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 10000,
   });
   let out = "", errors = "";
-  web.stdout.on("data", (chunk) => (out += chunk));
+  if (closed) web.stdout.destroy();
+  else web.stdout.on("data", (chunk) => (out += chunk));
   web.stderr.on("data", (chunk) => (errors += chunk));
   const [code] = await once(web, "close");
   await assert.rejects(access(control), { code: "ENOENT" }, "no control socket is made");
@@ -60,3 +66,22 @@ for (const args of [["serve"], ["--port", "1"], ["--help", "--verbose"]])
     assert.equal(out, "");
     assert.match(errors, /^Unknown argument: (serve|--port|--verbose)\n\nUsage: centurion-explorer /);
   });
+
+test("an empty PORT counts as not set in the address of the usage", async (t) => {
+  const { code, out } = await start(t, ["--help"], { env: { PORT: "" } });
+  assert.equal(code, 0);
+  assert.ok(out.includes("http://127.0.0.1:4317/"), out);
+});
+
+test("output longer than a pipe holds arrives whole", async (t) => {
+  const long = "x".repeat(100_000);
+  const { code, errors } = await run(t, long);
+  assert.equal(code, 2);
+  assert.ok(errors.startsWith("Unknown argument: " + long + "\n\nUsage: "), "cut at " + errors.length);
+  assert.ok(errors.endsWith("beyond this machine\n"), "cut at " + errors.length);
+});
+
+test("a reader that has closed gets no stack trace", async (t) => {
+  const { code, errors } = await start(t, ["--help"], { closed: true });
+  assert.deepEqual({ code, errors }, { code: 0, errors: "" });
+});

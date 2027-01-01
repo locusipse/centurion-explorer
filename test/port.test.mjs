@@ -34,3 +34,26 @@ for (const address of ["127.0.0.1", "0.0.0.0", "::"])
     assert.equal(out, "");
     await assert.rejects(access(control), { code: "ENOENT" }, "the control socket is not left behind");
   });
+
+// Port 4317 is taken here, by this test or by whatever already holds it, so a server that uses the default says so and ends.
+test("an empty PORT counts as not set: the server takes the default port", async (t) => {
+  const dir = await mkdtemp("/tmp/explorer-port-");
+  const holder = createServer();
+  holder.on("error", (error) => assert.equal(error.code, "EADDRINUSE"));
+  holder.listen(4317, "127.0.0.1");
+  await new Promise((resolve) => holder.once("listening", resolve).once("error", resolve));
+  t.after(async () => {
+    holder.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const web = spawn(process.execPath, ["dist/server.js"], {
+    env: { ...process.env, PORT: "", EXPLORER_SOCKET: join(dir, "none.sock"), EXPLORER_HOSTED_CONFIG: "",
+      EXPLORER_DAEMON_COMMAND: "", OTEL_EXPORTER_OTLP_ENDPOINT: "", CTRN_CONTROL: "" },
+    stdio: ["ignore", "ignore", "pipe"],
+    timeout: 10000,
+  });
+  let errors = "";
+  web.stderr.on("data", (chunk) => (errors += chunk));
+  const [code] = await once(web, "close");
+  assert.deepEqual({ code, errors }, { code: 1, errors: "Port 4317 on 127.0.0.1 is already in use. Set PORT to another port.\n" });
+});
